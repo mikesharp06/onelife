@@ -1,0 +1,81 @@
+import type { AccountRow, OneLifeDB, TxnRow } from '../db/schema'
+import { newId } from '../db/schema'
+
+/**
+ * Bank data writes, shared by every source (Teller sync, file import). Provider adapters turn
+ * their responses into these inputs; everything here is idempotent, so a sync can always re-run.
+ * Never log amounts, merchants or descriptions from here.
+ */
+
+const nowIso = () => new Date().toISOString()
+export const accountId = (source: string, sourceRef: string) => `${source}:${sourceRef}`
+
+export type AccountInput = Omit<AccountRow, 'id' | 'status' | 'createdAt'>
+export type TxnInput = Omit<TxnRow, 'id' | 'accountId' | 'source' | 'updatedAt'>
+
+/** Insert or refresh accounts; keeps each account's id and creation time. */
+export async function upsertAccounts(db: OneLifeDB, inputs: AccountInput[]) {
+  return db.transaction('rw', db.account, async () => {
+    for (const a of inputs) {
+      const id = accountId(a.source, a.sourceRef)
+      const prev = await db.account.get(id)
+      await db.account.put({ ...prev, ...a, id, status: 'active', createdAt: prev?.createdAt ?? nowIso() })
+    }
+  })
+}
+
+/**
+ * Apply one account's transactions as a provider reported them for days >= `windowStart`.
+ * - Known transactions (same source + sourceRef) are updated in place.
+ * - Pending ones in the window that the provider no longer reports are removed: banks often
+ *   give a posted transaction a new id, so the old pending row would otherwise double-count.
+ */
+export async function applyTransactions(
+  db: OneLifeDB,
+  account: string,
+  source: string,
+  incoming: TxnInput[],
+  windowStart: string,
+) {
+  return db.transaction('rw', db.txn, async () => {
+    let added = 0
+    let updated = 0
+    const seen = new Set<string>()
+    for (const t of incoming) {
+      seen.add(t.sourceRef)
+      const prev = await db.txn.where('[source+sourceRef]').equals([source, t.sourceRef]).first()
+      const row: TxnRow = {
+        ...t,
+        amount: Math.round(t.amount * 100) / 100,
+        id: prev?.id ?? newId(),
+        accountId: account,
+        source,
+        updatedAt: nowIso(),
+      }
+      await db.txn.put(row)
+      if (prev) updated++
+      else added++
+    }
+    const stale = await db.txn
+      .where('accountId')
+      .equals(account)
+      .filter((t) => t.status === 'pending' && t.day >= windowStart && !seen.has(t.sourceRef))
+      .primaryKeys()
+    await db.txn.bulkDelete(stale)
+    return { added, updated, removed: stale.length }
+  })
+}
+
+/** After Disconnect: mark the login's accounts disconnected, optionally deleting their data. */
+export async function forgetEnrollment(db: OneLifeDB, enrollmentId: string, keepTransactions: boolean) {
+  return db.transaction('rw', db.account, db.txn, async () => {
+    const accounts = await db.account.where('enrollmentId').equals(enrollmentId).toArray()
+    for (const a of accounts) {
+      if (keepTransactions) await db.account.update(a.id, { status: 'disconnected' })
+      else {
+        await db.txn.where('accountId').equals(a.id).delete()
+        await db.account.delete(a.id)
+      }
+    }
+  })
+}

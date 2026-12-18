@@ -126,13 +126,31 @@ describe('format migrations', () => {
     expect(await db.event.count()).toBe(1)
   })
 
+  it('imports a format-3 backup with empty bank stores', async () => {
+    const { sha256Hex } = await import('../src/lib/encoding')
+    const data = { meta: [], integration: [], event: [], observation: [], person: [], interaction: [], goal: [], celebration: [] }
+    const v3 = { app: 'onelife', format: 3, exportedAt: '2026-12-17T00:00:00Z', appVersion: 'x', counts: {}, checksum: await sha256Hex(JSON.stringify(data)), data }
+    const preview = await parseImport(JSON.stringify(v3))
+    expect(preview.migratedFrom).toBe(3)
+    expect(preview.file.data.account).toEqual([])
+    expect(preview.file.data.txn).toEqual([])
+  })
+
+  it('never exports a bank token', async () => {
+    await db.integration.put({ provider: 'teller:enr_1', status: 'connected', tokenCipher: 'SECRET-CIPHER' })
+    await db.txn.add({ id: 't', accountId: 'a', source: 'teller', sourceRef: 'r', day: '2026-12-16', amount: -3, description: 'x', status: 'posted', updatedAt: 'x' })
+    const text = JSON.stringify(await buildExport(db))
+    expect(text).not.toContain('SECRET-CIPHER')
+    expect(text).toContain('teller:enr_1')
+  })
+
   it('round-trips every store', async () => {
     const { seed } = await import('../src/dev/seed')
     await seed(db, '2026-12-17', 30)
     const file = await buildExport(db)
     const fresh = new OneLifeDB(`test-${n++}`)
     await applyImport(fresh, await parseImport(JSON.stringify(file)))
-    for (const s of ['event', 'observation', 'person', 'interaction', 'goal'] as const)
+    for (const s of ['event', 'account', 'txn', 'observation', 'person', 'interaction', 'goal'] as const)
       expect(await fresh.table(s).count(), s).toBe(await db.table(s).count())
   })
 })

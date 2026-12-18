@@ -112,6 +112,40 @@ export interface CelebrationRow {
   at: string
 }
 
+/** A bank or card account, from a sync provider or a file import (Phase 2). */
+export interface AccountRow {
+  id: string // `${source}:${sourceRef}`
+  source: string // 'teller' | 'file'
+  sourceRef: string // the provider's account id
+  enrollmentId?: string // groups accounts from one bank login
+  institution: string
+  name: string
+  type: 'depository' | 'credit' | 'other'
+  subtype?: string // checking, savings, credit_card…
+  last4?: string
+  currency: string
+  available?: number
+  ledger?: number // current balance; for cards, what you owe
+  balanceAt?: string // UTC ISO of the last balance read
+  status: 'active' | 'disconnected'
+  createdAt: string
+}
+
+/** A bank transaction. `amount` is negative when money leaves you (purchases, payments out). */
+export interface TxnRow {
+  id: string
+  accountId: string
+  source: string
+  sourceRef: string // the provider's transaction id; unique per source
+  day: string // the bank's own date (YYYY-MM-DD), already a local day
+  amount: number
+  description: string
+  merchant?: string
+  category?: string
+  status: 'pending' | 'posted'
+  updatedAt: string
+}
+
 export class OneLifeDB extends Dexie {
   meta!: EntityTable<MetaRow, 'key'>
   lock!: EntityTable<LockRow, 'id'>
@@ -123,6 +157,8 @@ export class OneLifeDB extends Dexie {
   interaction!: EntityTable<InteractionRow, 'id'>
   goal!: EntityTable<GoalRow, 'id'>
   celebration!: EntityTable<CelebrationRow, 'id'>
+  account!: EntityTable<AccountRow, 'id'>
+  txn!: EntityTable<TxnRow, 'id'>
 
   constructor(name = 'onelife') {
     super(name)
@@ -144,6 +180,11 @@ export class OneLifeDB extends Dexie {
     })
     // Check-ins removed at the owner's request (decision 014).
     this.version(3).stores({ checkIn: null })
+    // Phase 2: bank accounts and transactions (decision 015).
+    this.version(4).stores({
+      account: 'id, source, enrollmentId',
+      txn: 'id, accountId, day, status, &[source+sourceRef]',
+    })
   }
 }
 
@@ -163,6 +204,8 @@ export const EXPORTED_STORES = [
   'interaction',
   'goal',
   'celebration',
+  'account',
+  'txn',
 ] as const
 export type ExportedStore = (typeof EXPORTED_STORES)[number]
 
