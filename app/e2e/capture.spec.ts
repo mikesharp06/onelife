@@ -70,7 +70,26 @@ test('a goal updates when you log', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
 })
 
-test('a Shortcut link logs once, even if opened again', async ({ page }) => {
+test('in iPhone Safari, a log link offers a copy instead of saving to the wrong storage', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/#/log/workout?type=Run&min=30&ref=safari-1')
+  await expect(page.getByText('This opened in Safari')).toBeVisible()
+  await page.getByRole('button', { name: 'Copy for OneLife' }).click()
+  await expect(page.getByRole('button', { name: 'Copied ✓' })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('log/workout?type=Run&min=30&ref=safari-1')
+  // Nothing was saved here; the handoff button (on by default) saves it.
+  await page.goto('/')
+  await expect(page.getByRole('region', { name: "Today's log" }).getByText('Run')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Save from Shortcut' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Logged run, 30 min' })).toBeVisible()
+  await expect(page.getByRole('region', { name: "Today's log" }).getByText('Run')).toBeVisible()
+  await page.getByRole('button', { name: 'Save from Shortcut' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Already saved' })).toBeVisible()
+})
+
+test.describe('outside iOS Safari', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36' })
+  test('a Shortcut link logs once, even if opened again', async ({ page }) => {
   await page.goto('/#/log/workout?type=Run&min=30&ref=e2e-1')
   await expect(page.getByRole('status').filter({ hasText: 'Logged run, 30 min' })).toBeVisible()
   await expect(page).toHaveURL(/#\/$/)
@@ -80,6 +99,7 @@ test('a Shortcut link logs once, even if opened again', async ({ page }) => {
   await expect(page.getByRole('region', { name: "Today's log" }).getByText('Run')).toHaveCount(1)
   await page.goto('/#/log/workout?min=abc')
   await expect(page.getByText('That link didn’t work')).toBeVisible()
+  })
 })
 
 test('logging works offline', async ({ page, context }) => {

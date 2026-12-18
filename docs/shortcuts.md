@@ -1,50 +1,63 @@
 # iOS Shortcuts
 
-OneLife understands log links. A Shortcut can build one and hand it to the app, so you can log from the Home Screen, the Action button or Siri.
+Log from the Home Screen, the Action button or Siri.
 
-App address: `https://mikesharp06.github.io/onelife/`
+**How it works:** iOS opens Shortcut links in Safari, not in the OneLife Home Screen app, and the two keep separate storage (tested on the phone, Dec 2026). So Shortcuts **copy** an entry, and you tap **Save from Shortcut** in OneLife:
 
-## Link format
+1. Run the Shortcut. It asks its question ("Minutes?") and copies the entry.
+2. A notification says "Open OneLife to save".
+3. Open OneLife and tap **Save from Shortcut** on Today. The first time, iOS asks to allow pasting.
 
-| Log | Link (after the address) |
+The **Save from Shortcut** button is on by default (Settings → Tracking → Shortcut handoff). Each entry saves once, even if you tap twice.
+
+## Build "Log workout" (about 2 minutes)
+
+In the **Shortcuts** app, tap **+**, then add these actions in order:
+
+1. **Choose from Menu**. Prompt: "Workout?". Items: `Walk`, `Run`, `Lift`, `Yoga`, `Bike`. (Leave the branches empty.)
+2. **Ask for Input**. Type: Number. Prompt: "Minutes?".
+3. **Text**: `log/workout?type=` then insert the **Menu Result** variable, then `&min=`, then the **Provided Input** variable, then `&ref=`, then **Current Date** (tap it → Date Format: ISO 8601).
+4. **Copy to Clipboard** (input: the Text).
+5. **Show Notification**: "Open OneLife to save".
+
+Name it **Log workout**.
+
+## More Shortcuts (same pattern: build Text → Copy to Clipboard → Show Notification)
+
+| Shortcut | Text to build |
 |---|---|
-| Workout | `#/log/workout?type=Run&min=30&effort=3` |
-| Saw someone | `#/log/saw?name=Alex&kind=in_person` (`kind`: `in_person`, `call`, `text`; several names: `name=Alex,Sam`) |
-| Fun thing | `#/log/fun?title=Trivia%20night&rating=5` |
-| Hobby | `#/log/hobby?name=Guitar&min=45` |
-| Note | `#/log/note?text=Call%20the%20dentist` |
-| Check-in | `#/log/checkin?mood=4&energy=3&stress=2` (any of the three) |
-| Drinks | `#/log/obs?metric=drinks&value=1` |
+| Saw someone | Ask for Input (Text, "Who?") → `log/saw?name=<Provided Input>&ref=<Current Date>` |
+| Called someone | Ask for Input (Text, "Who?") → `log/saw?name=<Provided Input>&kind=call&ref=<Current Date>` |
+| Quick check-in | Choose from Menu "Mood?" (1–5) → `log/checkin?mood=<Menu Result>` |
+| Hobby session | Choose from Menu (your hobbies) + Ask for Input (Number, "Minutes?") → `log/hobby?name=<Menu Result>&min=<Provided Input>&ref=<Current Date>` |
+| Fun thing | Ask for Input (Text, "What?") → **URL Encode** → `log/fun?title=<URL Encoded Text>&ref=<Current Date>` |
+| Note | **Dictate Text** → **URL Encode** → `log/note?text=<URL Encoded Text>&ref=<Current Date>` |
+| One drink | `log/obs?metric=drinks&value=1&ref=<Current Date>` |
 
-Optional on any link: `ref=<something unique>`. A link with a `ref` is only ever logged once, even if it opens twice. In Shortcuts, use the **Current Date** variable formatted as ISO 8601.
+Use **URL Encode** before any free text (names with spaces work without it, but notes need it).
 
-## Which way to use
-
-iOS may open Shortcut links in **Safari** instead of the OneLife Home Screen app. The two keep separate storage, so anything logged in Safari never reaches the app. Run the test at `#/shortcut-test` first (see below).
-
-### A. Direct links (if the test shows links open in the app)
-1. Shortcuts → **+** → Add Action → **Open URLs**.
-2. URL: the address plus a link, e.g. `https://mikesharp06.github.io/onelife/#/log/workout?type=Walk&min=30`.
-3. To be asked each time, insert an **Ask for Input** (Number) action before it, and put its result where `30` is.
-
-### B. Handoff (works everywhere; use this if links open in Safari)
-1. In OneLife: Settings → Tracking → **Shortcut handoff: On**. Today now shows a **Save from Shortcut** button.
-2. Shortcuts → **+** → build the link as text with a **Text** action, e.g. `log/workout?type=Walk&min=` followed by an Ask for Input variable.
-3. Add **Copy to Clipboard**.
-4. Add **Show Notification**: "Open OneLife to save".
-5. Run it, open OneLife and tap **Save from Shortcut** (iOS asks once to allow pasting).
-
-## Ready-made Shortcuts to build
-
-- **Log workout:** Choose from Menu (Walk, Run, Lift, Yoga, Bike) → Ask for Input "Minutes?" (Number) → link `log/workout?type=<Menu Result>&min=<Provided Input>`
-- **Saw someone:** Ask for Input "Who?" (Text) → link `log/saw?name=<Provided Input>`
-- **Quick check-in:** Choose from Menu "Mood?" (1–5) → link `log/checkin?mood=<Menu Result>`
-- **Note:** Dictate Text → URL Encode → link `log/note?text=<Encoded Text>`
-
-**Put them where your thumb is:**
-- **Home Screen:** in the Shortcut, Share → Add to Home Screen.
-- **Action button (iPhone 15 Pro and later):** Settings → Action Button → Shortcut → pick one.
+## Put them where your thumb is
+- **Home Screen:** open the Shortcut → Share → **Add to Home Screen**.
+- **Action button** (iPhone 15 Pro and later): Settings → Action Button → **Shortcut** → pick one.
 - **Siri:** say the Shortcut's name, e.g. "Log workout".
+- **Back Tap:** Settings → Accessibility → Touch → Back Tap → Double Tap → pick a Shortcut.
 
-## Shortcut test
-Make a Shortcut with **Open URLs** → `https://mikesharp06.github.io/onelife/#/shortcut-test?ref=1` and run it. The page says whether it opened in **the Home Screen app** or **Safari**.
+## Reference: all log formats
+
+| Log | Text |
+|---|---|
+| Workout | `log/workout?type=Run&min=30&effort=3&note=...` |
+| Saw someone | `log/saw?name=Alex,Sam&kind=in_person` (`kind`: `in_person`, `call`, `text`) |
+| Fun thing | `log/fun?title=Trivia%20night&rating=5&kind=Outing` |
+| Hobby | `log/hobby?name=Guitar&min=45` |
+| Note | `log/note?text=Call%20the%20dentist` |
+| Check-in | `log/checkin?mood=4&energy=3&stress=2` (any of the three) |
+| Measurement | `log/obs?metric=drinks&value=1` (also `sleep_quality`, `weight`) |
+
+`ref=<unique>` on any entry makes it save only once.
+
+## If a link opens in Safari anyway
+OneLife won't save it there. It shows **Copy for OneLife**: tap it, open the app, tap **Save from Shortcut**.
+
+## Later: hands-free
+Saving without opening the app needs a tiny encrypted inbox on the free Cloudflare Worker planned for Phase 2. That decision comes with Phase 2.

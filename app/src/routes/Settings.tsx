@@ -25,7 +25,7 @@ import { useTheme, type ThemeChoice } from '../app/theme'
 import { useBackupAge } from '../app/backupReminder'
 import { DEMO_FLAG, isDemo } from '../db/schema'
 import { WEEK_START_META, type WeekStart } from '../domain/goals'
-import { HANDOFF_META } from './Log'
+import { HANDOFF_DEFAULT, HANDOFF_META } from './Log'
 import { Link } from 'react-router'
 
 declare const __APP_VERSION__: string
@@ -278,7 +278,7 @@ function Appearance() {
 
 function Tracking() {
   const weekStart = useLiveQuery(() => getMeta<WeekStart>(db, WEEK_START_META, 'monday'), [])
-  const handoff = useLiveQuery(() => getMeta(db, HANDOFF_META, false), [])
+  const handoff = useLiveQuery(() => getMeta(db, HANDOFF_META, HANDOFF_DEFAULT), [])
   return (
     <section className="card">
       <h2>Tracking</h2>

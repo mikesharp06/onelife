@@ -48,8 +48,8 @@ Short ADR-style entries. Newest at the bottom. Each one records a change from `O
 ## 011 · No offline queue (2026-12-17)
 **Decision:** Every entry saves straight to on-device storage, so there's nothing to queue. An e2e test logs with the network off.
 
-## 012 · Weeks start Monday; Shortcut links plus clipboard handoff (2026-12-17)
-**Decision:** Goal weeks start Monday (Settings can switch to Sunday). Shortcuts use `#/log/...` links, applied once per `ref`. Because iOS may open Shortcut links in Safari (separate storage), a clipboard "handoff" path is built in as a fallback; see `docs/shortcuts.md`.
+## 012 · Weeks start Monday; Shortcuts use the clipboard handoff (2026-12-17)
+**Decision:** Goal weeks start Monday (Settings can switch to Sunday). Tested on the phone: Shortcut "Open URLs" links open in **Safari**, whose storage is separate from the Home Screen app. So Shortcuts copy a `log/...` entry to the clipboard and the app's **Save from Shortcut** button (on by default) saves it, once per `ref`. If a log link does open in iOS Safari, the app refuses to save there and offers "Copy for OneLife" instead. Hands-free logging waits for the Phase 2 Worker inbox decision. See `docs/shortcuts.md`.
 
 ## 013 · Sample data lives in a separate database (2026-12-17)
 **Decision:** Sample-data mode switches to the `onelife-demo` IndexedDB database (flag in localStorage), seeded by `app/src/dev/seed.ts`. Real data is never mixed with sample data.
