@@ -4,6 +4,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, newId, type Area, type GoalDirection, type GoalPeriod, type GoalRow } from '../db/schema'
 import { goalFromTemplate, goalProgress, GOAL_METRICS, GOAL_TEMPLATES } from '../domain/goals'
 import { getMetric } from '../domain/metrics'
+import { selectedMoneyMonth } from '../domain/money'
+import { addMonths } from '../lib/time'
 import { ProgressRow } from '../components/ProgressRow'
 import { useDay } from '../app/useDay'
 import { useToast } from '../components/Toast'
@@ -63,18 +65,22 @@ export function GoalForm() {
   const day = useDay()
   const [params] = useSearchParams()
   const qArea = params.get('area')
+  const requestedMonth = params.get('month')
+  const moneyMonth = qArea === 'money' && requestedMonth ? selectedMoneyMonth(requestedMonth, day) : undefined
   const existing = useLiveQuery(async () => (id ? ((await db.goal.get(id)) ?? null) : null), [id])
   if (id && existing === undefined) return null
-  return <GoalFormInner key={existing?.id ?? 'new'} initial={existing ?? null} startArea={isArea(qArea) ? qArea : 'health'} onSaved={(g, isNew) => {
+  return <GoalFormInner key={existing?.id ?? 'new'} initial={existing ?? null} startArea={isArea(qArea) ? qArea : 'health'} moneyMonth={moneyMonth} onSaved={(g, isNew) => {
     toast({ message: isNew ? 'Goal added' : 'Goal updated' })
-    navigate(isNew ? `/${g.area}` : `/goals/${g.id}`, { replace: true })
+    const returnMonth = g.area === 'money' && moneyMonth && moneyMonth !== addMonths(day, 0)
+      ? `?month=${moneyMonth.slice(0, 7)}` : ''
+    navigate(isNew ? `/${g.area}${returnMonth}` : `/goals/${g.id}`, { replace: true })
   }} day={day} />
 }
 
-function GoalFormInner({ initial, startArea, onSaved, day }: { initial: GoalRow | null; startArea: Area; onSaved: (g: GoalRow, isNew: boolean) => void; day: string }) {
+function GoalFormInner({ initial, startArea, onSaved, day, moneyMonth }: { initial: GoalRow | null; startArea: Area; onSaved: (g: GoalRow, isNew: boolean) => void; day: string; moneyMonth?: string }) {
   const [area, setArea] = useState<Area>(initial?.area ?? startArea)
   const metrics = GOAL_METRICS.filter((m) => m.area === area)
-  const templates = GOAL_TEMPLATES.filter((t) => t.area === area)
+  const templates = GOAL_TEMPLATES.filter((t) => t.area === area && (!moneyMonth || area !== 'money' || t.period === 'month'))
   const [custom, setCustom] = useState(!!initial || templates.length === 0)
   const [title, setTitle] = useState(initial?.title ?? '')
   const [metricKey, setMetricKey] = useState(initial?.metricKey ?? metrics[0]?.key ?? 'workouts')
@@ -82,14 +88,17 @@ function GoalFormInner({ initial, startArea, onSaved, day }: { initial: GoalRow 
     setArea(a)
     setMetricKey(GOAL_METRICS.find((m) => m.area === a)?.key ?? 'workouts')
     setCustom(!GOAL_TEMPLATES.some((t) => t.area === a))
+    setPeriod(a === 'money' ? 'month' : 'week')
+    setDirection('at_least')
   }
   const [direction, setDirection] = useState<GoalDirection>(initial?.direction ?? 'at_least')
   const [target, setTarget] = useState(String(initial?.target ?? 3))
-  const [period, setPeriod] = useState<GoalPeriod>(initial?.period ?? 'week')
+  const [period, setPeriod] = useState<GoalPeriod>(initial?.period ?? (startArea === 'money' ? 'month' : 'week'))
   const [why, setWhy] = useState(initial?.why ?? '')
   const metric = getMetric(metricKey)
   const t = Number(target)
-  const valid = Number.isFinite(t) && t >= 0
+  const valid = target.trim() !== '' && Number.isFinite(t) && t >= 0
+  const startDay = area === 'money' && period === 'month' && moneyMonth ? moneyMonth : day
 
   const autoTitle = () => {
     const per = { day: 'a day', week: 'a week', month: 'a month' }[period]
@@ -99,7 +108,7 @@ function GoalFormInner({ initial, startArea, onSaved, day }: { initial: GoalRow 
 
   const save = async () => {
     const g: GoalRow = {
-      ...(initial ?? { id: newId(), startDay: day, status: 'active' as const, createdAt: new Date().toISOString() }),
+      ...(initial ?? { id: newId(), startDay, status: 'active' as const, createdAt: new Date().toISOString() }),
       title: title.trim() || autoTitle(),
       area: metric.area,
       metricKey,
@@ -128,7 +137,7 @@ function GoalFormInner({ initial, startArea, onSaved, day }: { initial: GoalRow 
           <div className="stack" style={{ marginTop: 0 }}>
             {templates.map((tpl) => (
               <button key={tpl.title} className="tile" style={{ minHeight: 52, width: '100%' }} onClick={async () => {
-                const g = goalFromTemplate(tpl, day)
+                const g = goalFromTemplate(tpl, tpl.area === 'money' && moneyMonth ? moneyMonth : day)
                 await db.goal.add(g)
                 onSaved(g, true)
               }}>
@@ -143,7 +152,11 @@ function GoalFormInner({ initial, startArea, onSaved, day }: { initial: GoalRow 
         <form className="card" onSubmit={(e) => { e.preventDefault(); if (valid) save() }}>
           <div className="field">
             <label className="pixel-label" htmlFor="g-metric">Track</label>
-            <select id="g-metric" className="select" value={metricKey} onChange={(e) => setMetricKey(e.target.value)} style={{ width: '100%' }}>
+            <select id="g-metric" className="select" value={metricKey} onChange={(e) => {
+              setMetricKey(e.target.value)
+              if (e.target.value === 'money_spent') setDirection('at_most')
+              if (e.target.value === 'bank_savings' || e.target.value === 'money_saved') setDirection('at_least')
+            }} style={{ width: '100%' }}>
               {metrics.map((m) => <option key={m.key} value={m.key}>{m.name}</option>)}
             </select>
           </div>

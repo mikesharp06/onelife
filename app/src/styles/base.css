@@ -791,3 +791,120 @@ a {
     animation: none;
   }
 }
+
+/* Month-by-month Money view */
+.money-month {
+  touch-action: pan-y pinch-zoom;
+}
+
+.money-heading {
+  color: var(--money);
+}
+
+.money-heading h1 {
+  color: var(--ink);
+  margin: 0;
+}
+
+.money-month-nav {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: center;
+}
+
+.money-month-nav h2 {
+  margin: 0;
+}
+
+.money-month-nav button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.money-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+}
+
+.money-total:first-child {
+  grid-column: 1 / -1;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--rule);
+}
+
+.money-summary dd {
+  margin: 0;
+}
+
+.money-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  overflow-wrap: anywhere;
+  font-size: var(--step-2);
+  line-height: 1.2;
+}
+
+.money-total:first-child .money-values {
+  font-size: var(--step-3);
+}
+
+.money-summary-note {
+  margin: var(--space-3) 0 0;
+}
+
+.transaction-day + .transaction-day {
+  margin-top: var(--space-4);
+}
+
+.transaction-day h3 {
+  margin: 0 0 var(--space-1);
+}
+
+.transaction-row {
+  gap: var(--space-3);
+  min-height: 44px;
+}
+
+.transaction-copy {
+  min-width: 0;
+}
+
+.transaction-name {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.transaction-amount {
+  white-space: nowrap;
+}
+
+[data-money-flow='in'] {
+  color: var(--money-inflow);
+}
+
+[data-money-flow='out'] {
+  color: var(--money-outflow);
+}
+
+.account-group {
+  margin-top: var(--space-4);
+}
+
+.account-group h3 {
+  margin: 0 0 var(--space-2);
+}
+
+.account-row {
+  gap: var(--space-3);
+  min-height: var(--tap);
+}
+
+.account-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
+import { accountSnapshot } from '../domain/money'
 
 /**
  * On-device database (IndexedDB via Dexie). This is the ONLY place user data lives.
@@ -120,7 +121,7 @@ export interface AccountRow {
   enrollmentId?: string // groups accounts from one bank login
   institution: string
   name: string
-  type: 'depository' | 'credit' | 'other'
+  type: 'depository' | 'credit' | 'loan' | 'investment' | 'other'
   subtype?: string // checking, savings, credit_card…
   last4?: string
   currency: string
@@ -129,6 +130,15 @@ export interface AccountRow {
   balanceAt?: string // UTC ISO of the last balance read
   status: 'active' | 'disconnected'
   createdAt: string
+}
+
+export interface BalanceSnapshotRow {
+  id: string
+  accountId: string
+  day: string
+  observedAt: string
+  currency: string
+  value: number
 }
 
 /** A bank transaction. `amount` is negative when money leaves you (purchases, payments out). */
@@ -142,6 +152,7 @@ export interface TxnRow {
   description: string
   merchant?: string
   category?: string
+  categoryDetail?: string
   status: 'pending' | 'posted'
   updatedAt: string
 }
@@ -159,6 +170,7 @@ export class OneLifeDB extends Dexie {
   celebration!: EntityTable<CelebrationRow, 'id'>
   account!: EntityTable<AccountRow, 'id'>
   txn!: EntityTable<TxnRow, 'id'>
+  balanceSnapshot!: EntityTable<BalanceSnapshotRow, 'id'>
 
   constructor(name = 'onelife') {
     super(name)
@@ -195,6 +207,13 @@ export class OneLifeDB extends Dexie {
       await accounts.where('source').equals('plaid').modify({ status: 'disconnected' })
       await tx.table('meta').bulkDelete(['bank.proxyUrl', 'bank.keyCipher'])
     })
+    this.version(6).stores({ balanceSnapshot: 'id, accountId, day' }).upgrade(async (tx) => {
+      const accounts = await tx.table<AccountRow, string>('account').toArray()
+      await tx.table('balanceSnapshot').bulkPut(accounts.flatMap((account) => {
+        const snapshot = account.status === 'active' ? accountSnapshot(account) : undefined
+        return snapshot ? [snapshot] : []
+      }))
+    })
   }
 }
 
@@ -216,6 +235,7 @@ export const EXPORTED_STORES = [
   'celebration',
   'account',
   'txn',
+  'balanceSnapshot',
 ] as const
 export type ExportedStore = (typeof EXPORTED_STORES)[number]
 

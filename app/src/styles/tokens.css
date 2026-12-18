@@ -13,6 +13,8 @@
   /* Area accents (muted) */
   --health: #55704a;
   --money: #2f4a6b;
+  --money-inflow: #286044;
+  --money-outflow: #a12e3b;
   --fun: #a14b2c;
   /* The one punk accent: stickers, the avatar's mohawk, milestone moments. Never body text. */
   --punk: #c9364c;
@@ -65,6 +67,8 @@
 
   --health: #a9be8f;
   --money: #9db5d6;
+  --money-inflow: #a7d7ac;
+  --money-outflow: #ff9da3;
   --fun: #e3926f;
   --punk: #ff6b7d;
   --punk-ink: #1f1915;

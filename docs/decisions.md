@@ -82,3 +82,9 @@ New backup files use AES-256-GCM and derive the key from a user passphrase with 
 The owner approved storing encrypted Plaid credentials in Cloudflare for real-bank sync, conditional on its remaining free. The dedicated production Worker uses a SQLite-backed Durable Object. Its storage holds only an opaque connection ID and an AES-256-GCM protected access token. An independent Worker secret encrypts the token. The owner key issues a signed session that expires after 30 minutes. OneLife keeps the session only in the current browser tab and downloads read-only account and transaction fields into IndexedDB.
 
 The regular Worker deployment remains Sandbox-only. The production Worker requires an explicit Trial confirmation secret, and the regular app build has no production Worker URL unless set at build time. Use Workers Free and Plaid Trial. Leave sync disabled if either condition is unavailable. This replaces the stateless proxy rule for production banking credentials only.
+
+## 018 · Money by calendar month
+
+Money shows posted spending after refunds and estimated bank savings from income minus spending. Known transfers and credit-card payments are excluded from both totals. Manually logged savings stay separate. Dollar spending and estimated savings goals use USD transactions. Totals display each currency separately.
+
+Current net worth uses the latest tracked assets less card and loan balances. Bank refreshes keep one local balance snapshot per account per day. Earlier months use the latest recorded balance for each account during that month. Older transaction history does not imply a historical balance. Balance snapshots are included in encrypted backups, and deleting an account's downloaded data also removes its snapshots.

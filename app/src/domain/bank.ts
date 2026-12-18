@@ -1,5 +1,6 @@
 import type { AccountRow, OneLifeDB, TxnRow } from '../db/schema'
 import { newId } from '../db/schema'
+import { accountSnapshot } from './money'
 
 /**
  * Bank data writes, shared by every source (Teller sync, file import). Provider adapters turn
@@ -15,11 +16,14 @@ export type TxnInput = Omit<TxnRow, 'id' | 'accountId' | 'source' | 'updatedAt'>
 
 /** Insert or refresh accounts; keeps each account's id and creation time. */
 export async function upsertAccounts(db: OneLifeDB, inputs: AccountInput[]) {
-  return db.transaction('rw', db.account, async () => {
+  return db.transaction('rw', [db.account, db.balanceSnapshot], async () => {
     for (const a of inputs) {
       const id = accountId(a.source, a.sourceRef)
       const prev = await db.account.get(id)
-      await db.account.put({ ...prev, ...a, id, status: 'active', createdAt: prev?.createdAt ?? nowIso() })
+      const row: AccountRow = { ...prev, ...a, id, status: 'active', createdAt: prev?.createdAt ?? nowIso() }
+      await db.account.put(row)
+      const snapshot = accountSnapshot(row)
+      if (snapshot) await db.balanceSnapshot.put(snapshot)
     }
   })
 }
@@ -101,13 +105,14 @@ export async function applyDelta(
 
 /** After Disconnect: mark the login's accounts disconnected, optionally deleting their data. */
 export async function forgetEnrollment(db: OneLifeDB, enrollmentId: string, keepTransactions: boolean, source?: string) {
-  return db.transaction('rw', db.account, db.txn, async () => {
+  return db.transaction('rw', [db.account, db.txn, db.balanceSnapshot], async () => {
     const accounts = await db.account.where('enrollmentId').equals(enrollmentId)
       .filter((account) => !source || account.source === source).toArray()
     for (const a of accounts) {
       if (keepTransactions) await db.account.update(a.id, { status: 'disconnected' })
       else {
         await db.txn.where('accountId').equals(a.id).delete()
+        await db.balanceSnapshot.where('accountId').equals(a.id).delete()
         await db.account.delete(a.id)
       }
     }

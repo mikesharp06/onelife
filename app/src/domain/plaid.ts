@@ -1,7 +1,8 @@
-import { getMeta, setMeta, type AccountRow, type IntegrationRow, type OneLifeDB } from '../db/schema'
+import { getMeta, setMeta, type IntegrationRow, type OneLifeDB } from '../db/schema'
 import { BANK_KEY_META, decryptSecret, encryptSecret } from '../lib/secrets'
 import { applyDelta, forgetEnrollment, upsertAccounts, type AccountInput, type TxnInput } from './bank'
 import { endBankSession, getBankSession, REAL_BANK_PROXY_URL } from '../lib/bankSession'
+import { accountType } from './money'
 
 /**
  * Plaid bank sync through the OneLife Worker. Production uses opaque connection IDs.
@@ -99,7 +100,7 @@ interface PlaidTxn {
   name: string
   merchant_name?: string | null
   pending: boolean
-  personal_finance_category?: { primary?: string } | null
+  personal_finance_category?: { primary?: string; detailed?: string } | null
 }
 interface SyncPage {
   added: PlaidTxn[]
@@ -116,7 +117,7 @@ export function mapAccount(a: PlaidAccount, institution: string, itemId: string,
     enrollmentId: itemId,
     institution,
     name: a.name || a.official_name || 'Account',
-    type: a.type === 'depository' || a.type === 'credit' ? a.type : 'other',
+    type: accountType(a.type, a.subtype ?? undefined),
     subtype: a.subtype ?? undefined,
     last4: a.mask ?? undefined,
     currency: a.balances.iso_currency_code ?? 'USD',
@@ -136,6 +137,7 @@ export function mapTxn(t: PlaidTxn): TxnInput & { accountRef: string } {
     description: t.name,
     merchant: t.merchant_name ?? undefined,
     category: cat ? cat.toLowerCase().replace(/_/g, ' ') : undefined,
+    categoryDetail: t.personal_finance_category?.detailed ?? undefined,
     status: t.pending ? 'pending' : 'posted',
   }
 }
@@ -250,7 +252,7 @@ export async function syncConnection(db: OneLifeDB, providerId: string) {
       throw error
     })
     const accounts = await fetchAccounts(db, row, request)
-    return await db.transaction('rw', [db.integration, db.account, db.txn], async () => {
+    return await db.transaction('rw', [db.integration, db.account, db.txn, db.balanceSnapshot], async () => {
       const current = await db.integration.get(providerId)
       if (!current || current.status === 'disconnected' || current.tokenCipher !== row.tokenCipher || current.cursor !== row.cursor ||
           current.lastSyncAt !== row.lastSyncAt) return { added: 0 }
@@ -325,15 +327,9 @@ export async function disconnect(db: OneLifeDB, providerId: string, keepTransact
       // Still forget locally. Sandbox connections can be removed from the Plaid dashboard.
     }
   }
-  await db.transaction('rw', [db.integration, db.account, db.txn], async () => {
+  await db.transaction('rw', [db.integration, db.account, db.txn, db.balanceSnapshot], async () => {
     await db.integration.delete(providerId)
     await forgetEnrollment(db, connectionId(row), keepTransactions, bankSource(row))
   })
   return { revoked }
-}
-
-export function accountsByInstitution(accounts: AccountRow[]) {
-  const groups = new Map<string, AccountRow[]>()
-  for (const a of accounts) groups.set(a.institution, [...(groups.get(a.institution) ?? []), a])
-  return groups
 }

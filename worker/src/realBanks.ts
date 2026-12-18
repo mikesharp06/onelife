@@ -123,7 +123,7 @@ function syncPage(data: Record<string, unknown>) {
     if (!Array.isArray(rows)) throw new Error('Invalid transaction page')
     return rows.map((row: Record<string, unknown>) => ({
       ...select(row, fields),
-      ...(row.personal_finance_category ? { personal_finance_category: select(row.personal_finance_category, ['primary']) } : {}),
+      ...(row.personal_finance_category ? { personal_finance_category: select(row.personal_finance_category, ['primary', 'detailed']) } : {}),
     }))
   }
   const fields = ['transaction_id', 'account_id', 'amount', 'date', 'name', 'merchant_name', 'pending']

@@ -44,7 +44,7 @@ test('a money goal fills as you log savings', async ({ page }) => {
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Saved $125' })).toBeVisible()
   await expect(goals.getByText(/\$125 of \$500/)).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Recent savings' }).getByText('$125')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Logged savings' }).getByText('$125', { exact: true })).toBeVisible()
   await shot(page, 'money')
 })
 

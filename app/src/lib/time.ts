@@ -85,6 +85,12 @@ export function daysInMonth(day: LocalDay): number {
   return new Date(Date.UTC(y, m, 0)).getUTCDate()
 }
 
+export function addMonths(day: LocalDay, offset: number): LocalDay {
+  const [year, month] = day.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1 + offset, 1))
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-01`
+}
+
 export function diffDays(a: LocalDay, b: LocalDay): number {
   const toUtc = (s: LocalDay) => {
     const [y, m, d] = s.split('-').map(Number)

@@ -1,4 +1,5 @@
 import type { Area, OneLifeDB } from '../db/schema'
+import { moneyGoalDays } from './money'
 
 export type Aggregation = 'sum' | 'avg' | 'count' | 'last'
 export type DailyValues = Map<string, number> // local day → value
@@ -13,6 +14,7 @@ export interface MetricDef {
   decimals: number
   /** Not yet fed by any source (Phase 2 data). Hidden from goal templates. */
   future?: boolean
+  requiresData?: boolean
   daily: (db: OneLifeDB, from: string, to: string) => Promise<DailyValues>
 }
 
@@ -68,6 +70,10 @@ const defs: MetricDef[] = [
   { key: 'steps', name: 'Steps', unit: '', noun: ['step', 'steps'], area: 'health', aggregation: 'avg', decimals: 0, future: true, daily: observations('steps', 'sum') },
   { key: 'sleep_hours', name: 'Sleep', unit: 'h', area: 'health', aggregation: 'avg', decimals: 1, future: true, daily: observations('sleep_hours', 'sum') },
   { key: 'money_saved', name: 'Money saved', unit: '$', area: 'money', aggregation: 'sum', decimals: 0, daily: eventsOfType('saving', 'amount') },
+  { key: 'money_spent', name: 'Bank spending', unit: '$', area: 'money', aggregation: 'sum', decimals: 2, requiresData: true,
+    daily: (db, from, to) => moneyGoalDays(db, from, to, 'spend') },
+  { key: 'bank_savings', name: 'Estimated bank savings', unit: '$', area: 'money', aggregation: 'sum', decimals: 2, requiresData: true,
+    daily: (db, from, to) => moneyGoalDays(db, from, to, 'savings') },
   { key: 'people_seen', name: 'Times with people', unit: '', noun: ['time with people', 'times with people'], area: 'fun', aggregation: 'sum', decimals: 0, daily: peopleSeen },
   { key: 'social_events', name: 'Social plans', unit: '', noun: ['plan', 'plans'], area: 'fun', aggregation: 'count', decimals: 0, daily: eventsOfType('social') },
   { key: 'fun_events', name: 'Fun things', unit: '', noun: ['fun thing', 'fun things'], area: 'fun', aggregation: 'count', decimals: 0, daily: eventsOfType('fun') },
@@ -94,10 +100,15 @@ export function aggregate(agg: Aggregation, daily: DailyValues, from: string, to
 
 export function formatValue(metric: MetricDef, v: number | null, withUnit = true): string {
   if (v === null) return '—'
+  if (metric.unit === '$') return v.toLocaleString('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: metric.decimals,
+    minimumFractionDigits: Number.isInteger(v) ? 0 : metric.decimals,
+  })
   const n = v.toLocaleString('en-US', { maximumFractionDigits: metric.decimals, minimumFractionDigits: 0 })
-  if (!withUnit) return metric.unit === '$' ? `$${n}` : n
+  if (!withUnit) return n
   if (metric.noun) return `${n} ${v === 1 ? metric.noun[0] : metric.noun[1]}`
   if (metric.unit.startsWith('/')) return `${n}${metric.unit}`
-  if (metric.unit === '$') return `$${n}`
   return metric.unit ? `${n} ${metric.unit}` : n
 }

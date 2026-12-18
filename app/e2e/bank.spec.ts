@@ -5,6 +5,7 @@ const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 
 test('connect a bank (fake proxy and Plaid) and see balances and transactions', async ({ page }) => {
   const seen: string[] = []
+  await page.clock.setFixedTime(new Date('2026-12-17T18:00:00Z'))
   await page.addInitScript(() => localStorage.setItem('onelife.demo', '1'))
   await page.route(`${PROXY}/**`, async (route) => {
     const req = route.request()
@@ -17,10 +18,14 @@ test('connect a bank (fake proxy and Plaid) and see balances and transactions', 
       : path === '/sync' ? { added: [
           { transaction_id: 't1', account_id: 'a1', amount: 12.5, date: '2026-12-16', name: 'Corner Cafe', merchant_name: 'Corner Cafe', pending: false, personal_finance_category: { primary: 'FOOD_AND_DRINK' } },
           { transaction_id: 't2', account_id: 'a1', amount: -1500, date: '2026-12-15', name: 'Payroll', merchant_name: null, pending: false },
+          { transaction_id: 't3', account_id: 'a1', amount: 47, date: '2026-11-22', name: 'November Grocer', pending: false },
         ], modified: [], removed: [], next_cursor: 'c1', has_more: false }
       : path === '/accounts' ? { accounts: [
           { account_id: 'a1', name: 'Checking', mask: '4321', type: 'depository', subtype: 'checking', balances: { available: 2345.67, current: 2400, iso_currency_code: 'USD' } },
-          { account_id: 'c1', name: 'Card', mask: '9876', type: 'credit', subtype: 'credit card', balances: { available: null, current: 210.4, iso_currency_code: 'USD' } },
+          { account_id: 'a2', name: 'Savings', type: 'depository', balances: { available: 400, current: 400, iso_currency_code: 'USD' } },
+          { account_id: 'c1', name: 'Cashback Card', mask: '9876', type: 'credit', subtype: 'credit card', balances: { available: null, current: 210.4, iso_currency_code: 'USD' } },
+          { account_id: 'c2', name: 'Travel Card', type: 'credit', balances: { available: null, current: 70, iso_currency_code: 'USD' } },
+          { account_id: 'i1', name: 'Brokerage', type: 'other', subtype: 'brokerage', balances: { available: 100, current: 3600, iso_currency_code: 'USD' } },
         ] }
       : {}
     return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -40,11 +45,43 @@ test('connect a bank (fake proxy and Plaid) and see balances and transactions', 
 
   await page.goto('/#/money')
   const accounts = page.getByRole('region', { name: 'Accounts' })
-  await expect(accounts.getByText('$2,345.67')).toBeVisible()
-  await expect(accounts.getByText('$210.40')).toBeVisible()
+  const banking = accounts.getByRole('region', { name: 'Banking' })
+  const creditCards = accounts.getByRole('region', { name: 'Credit cards' })
+  const investments = accounts.getByRole('region', { name: 'Investments' })
+  await expect(banking.getByText('$2,345.67')).toBeVisible()
+  await expect(banking.getByText('Savings', { exact: true })).toBeVisible()
+  await expect(creditCards.getByText('$210.40')).toBeVisible()
+  await expect(creditCards.getByText('Travel Card')).toBeVisible()
+  await expect(investments.getByText('$3,600.00')).toBeVisible()
   const txns = page.getByRole('region', { name: 'Transactions' })
   await expect(txns.getByText('Corner Cafe')).toBeVisible()
-  await expect(txns.getByText('+$1,500.00')).toBeVisible()
+  await expect(txns.getByText('+$1,500.00')).toHaveCSS('color', 'rgb(40, 96, 68)')
+  await expect(txns.getByText('-$12.50')).toHaveCSS('color', 'rgb(161, 46, 59)')
+  await expect(txns.getByText('November Grocer')).toHaveCount(0)
+  const overview = page.getByRole('region', { name: 'Monthly overview' })
+  await expect(overview.getByText('$6,119.60')).toBeVisible()
+  await expect(overview.getByText('$12.50', { exact: true })).toHaveCSS('color', 'rgb(161, 46, 59)')
+  await expect(overview.getByText('$1,487.50')).toHaveCSS('color', 'rgb(40, 96, 68)')
+
+  const monthNav = page.getByRole('navigation', { name: 'Browse months' })
+  const monthHeading = monthNav.getByRole('heading', { name: 'December 2026' })
+  const box = (await monthHeading.boundingBox())!
+  const cdp = await page.context().newCDPSession(page)
+  const y = Math.round(box.y + box.height / 2)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 110, y }] })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 230, y }] })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await expect(monthNav.getByRole('heading', { name: 'November 2026' })).toBeVisible()
+  await expect(txns.getByText('November Grocer')).toBeVisible()
+  await expect(txns.getByText('Corner Cafe')).toHaveCount(0)
+  await expect(overview.getByText('No balances were recorded this month.')).toBeVisible()
+
+  await page.getByRole('link', { name: '+ Add a goal' }).click()
+  await page.getByRole('button', { name: 'Spend no more than $1,000 a month' }).click()
+  await expect(page).toHaveURL(/money\?month=2026-11$/)
+  await expect(page.getByRole('region', { name: 'Goals' }).getByText('$47 of max $1,000')).toBeVisible()
+  await monthNav.getByRole('button', { name: 'Next month' }).click()
+  await expect(monthHeading).toBeVisible()
   await page.screenshot({ path: 'test-results/screens/money-bank.png', fullPage: true })
 
   await page.goto('/#/settings')

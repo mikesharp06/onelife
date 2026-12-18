@@ -1,6 +1,6 @@
 import { getMeta, newId, type GoalPeriod, type GoalRow, type OneLifeDB } from '../db/schema'
 import { addDays, daysInMonth, diffDays, shortDay, weekdayMon0 } from '../lib/time'
-import { aggregate, formatValue, getMetric, METRIC_LIST } from './metrics'
+import { aggregate, formatValue, getMetric, METRIC_LIST, type DailyValues, type MetricDef } from './metrics'
 
 export type WeekStart = 'monday' | 'sunday'
 export const WEEK_START_META = 'settings.weekStart'
@@ -56,7 +56,7 @@ export function evaluate(goal: GoalRow, value: number | null, bounds: PeriodBoun
   }
 
   if (goal.direction === 'at_least') {
-    const fraction = Math.min(1, goal.target > 0 ? value / goal.target : 1)
+    const fraction = Math.max(0, Math.min(1, goal.target > 0 ? value / goal.target : value >= 0 ? 1 : 0))
     const headline = cumulative ? `${plain(value)} of ${fmt(goal.target)}` : `${fmt(value)} · target ${fmt(goal.target)}`
     if (value >= goal.target) return { fraction, state: 'met', headline, detail: `${dayText} · done ${PERIOD_WORD[goal.period]}` }
     if (!cumulative) return { fraction, state: 'behind', headline, detail: dayText }
@@ -72,7 +72,7 @@ export function evaluate(goal: GoalRow, value: number | null, bounds: PeriodBoun
   }
 
   if (goal.direction === 'at_most') {
-    const fraction = Math.min(1, goal.target > 0 ? value / goal.target : value > 0 ? 1 : 0)
+    const fraction = Math.max(0, Math.min(1, goal.target > 0 ? value / goal.target : value > 0 ? 1 : 0))
     const within = value <= goal.target
     return {
       fraction,
@@ -85,7 +85,7 @@ export function evaluate(goal: GoalRow, value: number | null, bounds: PeriodBoun
   const max = goal.targetMax ?? goal.target
   const within = value >= goal.target && value <= max
   return {
-    fraction: max > 0 ? Math.min(1, value / max) : 0,
+    fraction: max > 0 ? Math.max(0, Math.min(1, value / max)) : 0,
     state: within ? 'within' : 'behind',
     headline: `${fmt(value)} · aim ${plain(goal.target)}–${fmt(max)}`,
     detail: `${dayText} · ${within ? 'in range' : 'outside the range'}`,
@@ -97,8 +97,13 @@ export async function goalProgress(db: OneLifeDB, goal: GoalRow, day: string): P
   const metric = getMetric(goal.metricKey)
   const daily = await metric.daily(db, bounds.start, bounds.end)
   // Only count up to `day`, so pace isn't skewed by future-dated entries.
-  const value = aggregate(metric.aggregation, daily, bounds.start, day)
+  const value = goalValue(metric, daily, bounds.start, day)
   return { goal, bounds, value, ...evaluate(goal, value, bounds) }
+}
+
+function goalValue(metric: MetricDef, daily: DailyValues, start: string, end: string) {
+  if (metric.requiresData && ![...daily.keys()].some((day) => day >= start && day <= end)) return null
+  return aggregate(metric.aggregation, daily, start, end)
 }
 
 export function isMet(goal: GoalRow, value: number | null): boolean {
@@ -128,7 +133,7 @@ export async function goalHistory(db: OneLifeDB, goal: GoalRow, day: string, n: 
   }
   const daily = await metric.daily(db, periods[0].start, day)
   return periods.map((b) => {
-    const value = aggregate(metric.aggregation, daily, b.start, b.end < day ? b.end : day)
+    const value = goalValue(metric, daily, b.start, b.end < day ? b.end : day)
     const label = goal.period === 'month' ? new Date(`${b.start}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }) : shortDay(b.start)
     return { start: b.start, label, value, met: isMet(goal, value) }
   })
@@ -148,7 +153,7 @@ export async function dueCelebrations(db: OneLifeDB, day: string): Promise<{ goa
     if (goal.direction !== 'at_least') b = periodBounds(goal.period, addDays(b.start, -1), weekStart)
     if (b.start < goal.startDay) continue
     const daily = await metric.daily(db, b.start, b.end)
-    const value = aggregate(metric.aggregation, daily, b.start, b.end < day ? b.end : day)
+    const value = goalValue(metric, daily, b.start, b.end < day ? b.end : day)
     if (!isMet(goal, value)) continue
     // Limit goals with no logged data aren't a real milestone.
     if (goal.direction !== 'at_least' && daily.size === 0) continue
@@ -180,6 +185,8 @@ export const GOAL_TEMPLATES: GoalTemplate[] = [
   { title: 'At most 6 drinks a week', area: 'health', metricKey: 'drinks', direction: 'at_most', target: 6, period: 'week' },
   { title: 'Sleep quality 4 or better', area: 'health', metricKey: 'sleep_quality', direction: 'at_least', target: 4, period: 'week' },
   { title: 'Save $500 a month', area: 'money', metricKey: 'money_saved', direction: 'at_least', target: 500, period: 'month' },
+  { title: 'Spend no more than $1,000 a month', area: 'money', metricKey: 'money_spent', direction: 'at_most', target: 1000, period: 'month' },
+  { title: 'Keep $500 after spending each month', area: 'money', metricKey: 'bank_savings', direction: 'at_least', target: 500, period: 'month' },
   { title: 'Save $100 a week', area: 'money', metricKey: 'money_saved', direction: 'at_least', target: 100, period: 'week' },
 ]
 
