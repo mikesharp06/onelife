@@ -1,6 +1,5 @@
 import {
   newId,
-  type CheckInRow,
   type EventRow,
   type GoalRow,
   type InteractionRow,
@@ -34,6 +33,7 @@ const FUN: [string, string][] = [
   ['New ramen place', 'Experience'], ['Lake walk', 'Rest'], ['Movie night', 'Rest'],
   ['Day trip to the bluffs', 'Trip'], ['Climbing gym', 'Experience'], ['Board games', 'Outing'],
 ]
+const SAVINGS = ['Paycheck to savings', 'Emergency fund', 'Trip fund']
 const NOTES = ['Felt strong today.', 'Slow start, good finish.', 'Need more water.', 'Great conversation.', 'Tired but glad I went.']
 
 //                Mon   Tue   Wed   Thu   Fri   Sat   Sun
@@ -43,7 +43,7 @@ const P_FUN = [0.04, 0.04, 0.05, 0.06, 0.2, 0.38, 0.25]
 
 export interface SeedResult {
   events: number
-  checkIns: number
+  savings: number
   observations: number
   goals: number
 }
@@ -65,7 +65,6 @@ export function generate(endDay: string, days = 120, seed = 42) {
   const people: PersonRow[] = FRIENDS.map((name) => ({ id: newId(), name, createdAt: created }))
   const events: EventRow[] = []
   const interactions: InteractionRow[] = []
-  const checkIns: CheckInRow[] = []
   const observations: ObservationRow[] = []
   const obs = (metricKey: string, value: number, day: string, hour: number, source = 'sample') =>
     observations.push({ id: newId(), metricKey, value, observedAt: at(day, hour), day, source, sourceRef: `${metricKey}:${day}` })
@@ -105,9 +104,7 @@ export function generate(endDay: string, days = 120, seed = 42) {
       for (const p of who) interactions.push({ id: newId(), personId: p.id, eventId: e.id, day, kind: kind as InteractionRow['kind'] })
     }
 
-    let fun = false
     if (chance(P_FUN[dow])) {
-      fun = true
       const [title, kind] = pick(FUN)
       event({ type: 'fun', title, subtype: kind, rating: clamp(3.6 + rand() * 1.6), day, hour: 14 + rand() * 6 })
     }
@@ -126,38 +123,30 @@ export function generate(endDay: string, days = 120, seed = 42) {
       obs('weight', Math.round(weight * 10) / 10, day, 7.5)
     }
 
-    if (chance(0.86)) {
-      const lift = (worked ? 0.35 : 0) + (social ? 0.4 : 0) + (fun ? 0.3 : 0)
-      checkIns.push({
-        day,
-        mood: clamp(2.6 + (sleepQ - 3) * 0.45 + lift + (rand() - 0.5) * 1.4),
-        energy: clamp(2.5 + (sleepQ - 3) * 0.6 + (worked ? 0.3 : 0) + (rand() - 0.5) * 1.4),
-        stress: clamp(2.6 + (dow <= 2 ? 0.6 : dow >= 5 ? -0.5 : 0) - (sleepQ - 3) * 0.3 + (rand() - 0.5) * 1.4),
-        updatedAt: at(day, 21.5),
-      })
-    }
-
-    if (chance(0.06)) event({ type: 'note', title: pick(['Ideas for the weekend', 'Call the dentist', 'Book that trip', 'Try the new trail']), day, hour: 12 })
+    // Paydays on the 1st and 15th; occasional small extra savings.
+    const dom = Number(day.slice(8, 10))
+    if (dom === 1 || dom === 15) event({ type: 'saving', title: pick(SAVINGS), amount: Math.round((150 + rand() * 150) / 25) * 25, day, hour: 9 })
+    else if (chance(0.04)) event({ type: 'saving', title: 'Skipped takeout', amount: Math.round(15 + rand() * 30), day, hour: 20 })
   }
 
   const goal = (g: Omit<GoalRow, 'id' | 'startDay' | 'status' | 'createdAt'>): GoalRow => ({ ...g, id: newId(), startDay: start, status: 'active', createdAt: created })
   const goals: GoalRow[] = [
     goal({ area: 'health', title: 'Work out 4 times a week', why: 'I sleep better and feel calmer when I move.', metricKey: 'workouts', direction: 'at_least', target: 4, period: 'week' }),
     goal({ area: 'fun', title: 'See friends twice a week', why: 'People are the point.', metricKey: 'people_seen', direction: 'at_least', target: 2, period: 'week' }),
+    goal({ area: 'money', title: 'Save $500 a month', why: 'A cushion makes everything calmer.', metricKey: 'money_saved', direction: 'at_least', target: 500, period: 'month' }),
     goal({ area: 'health', title: 'At most 6 drinks a week', metricKey: 'drinks', direction: 'at_most', target: 6, period: 'week' }),
   ]
-  return { people, events, interactions, checkIns, observations, goals }
+  return { people, events, interactions, observations, goals }
 }
 
 export async function seed(db: OneLifeDB, endDay: string, days = 120, seedNum = 42): Promise<SeedResult> {
   const d = generate(endDay, days, seedNum)
-  await db.transaction('rw', [db.person, db.event, db.interaction, db.checkIn, db.observation, db.goal], async () => {
+  await db.transaction('rw', [db.person, db.event, db.interaction, db.observation, db.goal], async () => {
     await db.person.bulkAdd(d.people)
     await db.event.bulkAdd(d.events)
     await db.interaction.bulkAdd(d.interactions)
-    await db.checkIn.bulkAdd(d.checkIns)
     await db.observation.bulkAdd(d.observations)
     await db.goal.bulkAdd(d.goals)
   })
-  return { events: d.events.length, checkIns: d.checkIns.length, observations: d.observations.length, goals: d.goals.length }
+  return { events: d.events.length, savings: d.events.filter((e) => e.type === 'saving').length, observations: d.observations.length, goals: d.goals.length }
 }

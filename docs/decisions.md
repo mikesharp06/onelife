@@ -41,7 +41,7 @@ Short ADR-style entries. Newest at the bottom. Each one records a change from `O
 ## 009 · Tooling
 `oxlint` (ships with the Vite template) instead of ESLint. Playwright runs Chromium at an iPhone 15 viewport so the virtual passkey authenticator works; real Safari is checked by hand on the phone.
 
-## 010 · Journal text is stored as plain text on the device (2026-12-17)
+## 010 · Journal text is stored as plain text on the device (2026-12-17) · superseded by 014
 **Decision:** Check-in journal text lives unencrypted in IndexedDB and is included in exports. Replaces spec §4's app-level encryption.
 **Why:** The spec's encryption assumed a server. On the phone, iOS device encryption and the Face ID lock cover it. A per-device key would make journals impossible to restore on a new phone.
 
@@ -53,3 +53,7 @@ Short ADR-style entries. Newest at the bottom. Each one records a change from `O
 
 ## 013 · Sample data lives in a separate database (2026-12-17)
 **Decision:** Sample-data mode switches to the `onelife-demo` IndexedDB database (flag in localStorage), seeded by `app/src/dev/seed.ts`. Real data is never mixed with sample data.
+
+## 014 · No check-in; three tabs; goals per area; saved-money entries (2026-12-17)
+**Decision:** The owner doesn't want a daily check-in, so mood, energy, stress and the journal are gone. Dexie `version(3)` deletes the `checkIn` store and backup format 3 drops it from older files (they still import). The bottom nav is **Health · Money · Fun**: Today and Review are removed, and `#/` opens the last tab used. Each area page starts with its goals and an "Add a goal" link scoped to that area. So Money goals work before bank sync, there's a **Saved money** quick-add (`saving` events with an `amount`, metric `money_saved`, link `log/saved?amount=`). The Note quick-add is retired; old notes stay editable. Milestone moments play from any page.
+**Why:** The owner asked for less: track three areas and set goals in each. Review (Phase 4 insights) will need a new home when that phase comes.

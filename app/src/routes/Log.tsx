@@ -83,7 +83,7 @@ export function Log() {
 }
 
 /** Clipboard handoff: a Shortcut copies a log link, then you tap this once in the app. */
-export function HandoffButton() {
+export function HandoffButton({ compact = false }: { compact?: boolean }) {
   const enabled = useLiveQuery(() => getMeta(db, HANDOFF_META, HANDOFF_DEFAULT), [])
   const toast = useToast()
   if (!enabled) return null
@@ -107,7 +107,7 @@ export function HandoffButton() {
     })
   }
   return (
-    <button className="btn" onClick={run} style={{ width: '100%' }}>
+    <button className={compact ? 'btn quiet small' : 'btn'} onClick={run} style={compact ? undefined : { width: '100%' }}>
       <PixelIcon name="sparkle" size={16} /> Save from Shortcut
     </button>
   )

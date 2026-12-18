@@ -5,16 +5,21 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `test-results/screens/${name}.png`, fullPage: true })
 }
 
-test('today screen and bottom nav', async ({ page }) => {
+test('three tabs, opening on the last one used', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(/Good|Up late/)
-  await expect(page.getByRole('img', { name: 'Your pixel avatar' }).first()).toBeVisible()
-  await shot(page, 'today')
-  for (const area of ['Health', 'Money', 'Fun', 'Review']) {
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: area }).click()
+  await expect(page).toHaveURL(/#\/health$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Health' })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'OneLife home' })).toBeVisible()
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  await expect(nav.getByRole('link')).toHaveText(['Health', 'Money', 'Fun'])
+  await shot(page, 'health')
+  for (const area of ['Money', 'Fun']) {
+    await nav.getByRole('link', { name: area }).click()
     await expect(page.getByRole('heading', { level: 1, name: area })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Goals' })).toBeVisible()
   }
-  await expect(page).toHaveURL(/#\/review$/)
+  await page.goto('/#/review') // old link
+  await expect(page).toHaveURL(/#\/fun$/)
 })
 
 test('style tile renders in paper and lamplight', async ({ page }) => {
@@ -23,9 +28,9 @@ test('style tile renders in paper and lamplight', async ({ page }) => {
   const header = page.locator('header').first()
   await header.getByRole('button', { name: 'Paper' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'paper')
-  await expect(page.getByRole('radiogroup', { name: 'Mood' })).toBeVisible()
-  await page.getByRole('radio', { name: 'Mood 5 of 5' }).click()
-  await expect(page.getByRole('radio', { name: 'Mood 5 of 5' })).toHaveAttribute(
+  await expect(page.getByRole('radiogroup', { name: 'Sleep' })).toBeVisible()
+  await page.getByRole('radio', { name: 'Sleep 5 of 5' }).click()
+  await expect(page.getByRole('radio', { name: 'Sleep 5 of 5' })).toHaveAttribute(
     'aria-checked',
     'true',
   )
@@ -81,7 +86,7 @@ test('works offline after the first load', async ({ page, context }) => {
   await page.reload() // let the service worker control the page
   await context.setOffline(true)
   await page.reload()
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(/Good|Up late/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Health' })).toBeVisible()
   await page.goto('/#/design')
   await expect(page.getByRole('heading', { name: 'Calm pixel zine' })).toBeVisible()
   await context.setOffline(false)

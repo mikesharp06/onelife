@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, newId, type Area, type GoalDirection, type GoalPeriod, type GoalRow } from '../db/schema'
 import { goalFromTemplate, goalProgress, GOAL_METRICS, GOAL_TEMPLATES } from '../domain/goals'
@@ -8,7 +8,8 @@ import { ProgressRow } from '../components/ProgressRow'
 import { useDay } from '../app/useDay'
 import { useToast } from '../components/Toast'
 
-const AREAS: [Area, string][] = [['health', 'Health'], ['fun', 'Fun'], ['money', 'Money']]
+const AREAS: [Area, string][] = [['health', 'Health'], ['money', 'Money'], ['fun', 'Fun']]
+const isArea = (a: string | null): a is Area => AREAS.some(([k]) => k === a)
 
 export function Goals() {
   const day = useDay()
@@ -60,18 +61,28 @@ export function GoalForm() {
   const navigate = useNavigate()
   const toast = useToast()
   const day = useDay()
+  const [params] = useSearchParams()
+  const qArea = params.get('area')
   const existing = useLiveQuery(async () => (id ? ((await db.goal.get(id)) ?? null) : null), [id])
   if (id && existing === undefined) return null
-  return <GoalFormInner key={existing?.id ?? 'new'} initial={existing ?? null} onSaved={(g, isNew) => {
+  return <GoalFormInner key={existing?.id ?? 'new'} initial={existing ?? null} startArea={isArea(qArea) ? qArea : 'health'} onSaved={(g, isNew) => {
     toast({ message: isNew ? 'Goal added' : 'Goal updated' })
-    navigate(isNew ? '/goals' : `/goals/${g.id}`, { replace: true })
+    navigate(isNew ? `/${g.area}` : `/goals/${g.id}`, { replace: true })
   }} day={day} />
 }
 
-function GoalFormInner({ initial, onSaved, day }: { initial: GoalRow | null; onSaved: (g: GoalRow, isNew: boolean) => void; day: string }) {
-  const [custom, setCustom] = useState(!!initial)
+function GoalFormInner({ initial, startArea, onSaved, day }: { initial: GoalRow | null; startArea: Area; onSaved: (g: GoalRow, isNew: boolean) => void; day: string }) {
+  const [area, setArea] = useState<Area>(initial?.area ?? startArea)
+  const metrics = GOAL_METRICS.filter((m) => m.area === area)
+  const templates = GOAL_TEMPLATES.filter((t) => t.area === area)
+  const [custom, setCustom] = useState(!!initial || templates.length === 0)
   const [title, setTitle] = useState(initial?.title ?? '')
-  const [metricKey, setMetricKey] = useState(initial?.metricKey ?? 'workouts')
+  const [metricKey, setMetricKey] = useState(initial?.metricKey ?? metrics[0]?.key ?? 'workouts')
+  const pickArea = (a: Area) => {
+    setArea(a)
+    setMetricKey(GOAL_METRICS.find((m) => m.area === a)?.key ?? 'workouts')
+    setCustom(!GOAL_TEMPLATES.some((t) => t.area === a))
+  }
   const [direction, setDirection] = useState<GoalDirection>(initial?.direction ?? 'at_least')
   const [target, setTarget] = useState(String(initial?.target ?? 3))
   const [period, setPeriod] = useState<GoalPeriod>(initial?.period ?? 'week')
@@ -90,7 +101,7 @@ function GoalFormInner({ initial, onSaved, day }: { initial: GoalRow | null; onS
     const g: GoalRow = {
       ...(initial ?? { id: newId(), startDay: day, status: 'active' as const, createdAt: new Date().toISOString() }),
       title: title.trim() || autoTitle(),
-      area: metric.area === 'mind' ? 'health' : metric.area,
+      area: metric.area,
       metricKey,
       direction,
       target: t,
@@ -104,11 +115,18 @@ function GoalFormInner({ initial, onSaved, day }: { initial: GoalRow | null; onS
   return (
     <div className="stack">
       <h1>{initial ? 'Edit goal' : 'New goal'}</h1>
+      {!initial && (
+        <div className="seg" role="group" aria-label="Area">
+          {AREAS.map(([a, label]) => (
+            <button type="button" key={a} aria-pressed={area === a} onClick={() => pickArea(a)}>{label}</button>
+          ))}
+        </div>
+      )}
       {!initial && !custom && (
-        <section className="card">
+        <section className={`card ${area}`}>
           <h2>Start from an idea</h2>
           <div className="stack" style={{ marginTop: 0 }}>
-            {GOAL_TEMPLATES.map((tpl) => (
+            {templates.map((tpl) => (
               <button key={tpl.title} className="tile" style={{ minHeight: 52, width: '100%' }} onClick={async () => {
                 const g = goalFromTemplate(tpl, day)
                 await db.goal.add(g)
@@ -126,7 +144,7 @@ function GoalFormInner({ initial, onSaved, day }: { initial: GoalRow | null; onS
           <div className="field">
             <label className="pixel-label" htmlFor="g-metric">Track</label>
             <select id="g-metric" className="select" value={metricKey} onChange={(e) => setMetricKey(e.target.value)} style={{ width: '100%' }}>
-              {GOAL_METRICS.map((m) => <option key={m.key} value={m.key}>{m.name}</option>)}
+              {metrics.map((m) => <option key={m.key} value={m.key}>{m.name}</option>)}
             </select>
           </div>
           <div className="field" style={{ marginTop: 'var(--space-4)' }}>

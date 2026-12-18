@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type EventRow, type EventType, type InteractionKind } from '../db/schema'
 import {
-  addFun, addHobby, addNote, addSocial, addWorkout, deleteEvent, DEFAULT_WORKOUTS, FUN_KINDS,
+  addFun, addHobby, addSaving, addSocial, addWorkout, deleteEvent, DEFAULT_SAVINGS, DEFAULT_WORKOUTS, FUN_KINDS,
   lastUsed, recentPeople, restore, suggestions, updateEvent,
 } from '../domain/entries'
 import { fromLocalInput, toLocalInput, today } from '../lib/time'
@@ -13,12 +13,14 @@ import { PixelIcon } from './PixelIcon'
 import { useToast } from './Toast'
 import type { IconName } from '../pixel/icons'
 
-export const QUICK_TYPES: { type: EventType; label: string; icon: IconName; accent: string }[] = [
+export const QUICK_TYPES: { type: EventType; label: string; icon: IconName; accent: string; legacy?: boolean }[] = [
   { type: 'workout', label: 'Workout', icon: 'health', accent: 'var(--health)' },
+  { type: 'saving', label: 'Saved money', icon: 'money', accent: 'var(--money)' },
   { type: 'social', label: 'Saw someone', icon: 'fun', accent: 'var(--fun)' },
   { type: 'fun', label: 'Did something fun', icon: 'sparkle', accent: 'var(--punk)' },
-  { type: 'hobby', label: 'Hobby session', icon: 'today', accent: 'var(--money)' },
-  { type: 'note', label: 'Note', icon: 'review', accent: 'var(--ink-soft)' },
+  { type: 'hobby', label: 'Hobby session', icon: 'today', accent: 'var(--fun)' },
+  // Old notes can still be opened and edited, but there's no way to add new ones (decision 014).
+  { type: 'note', label: 'Note', icon: 'review', accent: 'var(--ink-soft)', legacy: true },
 ]
 
 type Open = { mode: 'pick' } | { mode: 'new'; type: EventType } | { mode: 'edit'; event: EventRow }
@@ -37,7 +39,7 @@ export function QuickAddProvider({ children }: { children: ReactNode }) {
     sheet = (
       <Sheet title="Add" onClose={close}>
         <div className="tile-grid">
-          {QUICK_TYPES.map((q) => (
+          {QUICK_TYPES.filter((q) => !q.legacy).map((q) => (
             <button key={q.type} className="tile" style={{ '--tile-accent': q.accent } as React.CSSProperties} onClick={() => setState({ mode: 'new', type: q.type })}>
               <PixelIcon name={q.icon} size={22} className="tile-icon" />
               {q.label}
@@ -74,6 +76,7 @@ function EntryForm({ type, initial, onDone }: { type: EventType; initial?: Event
   const [title, setTitle] = useState(initial?.type === 'fun' || initial?.type === 'note' ? initial.title : '')
   const [subtype, setSubtype] = useState<string | null>(initial?.subtype ?? null)
   const [minutes, setMinutes] = useState<number>(initial?.durationMin ?? 30)
+  const [amount, setAmount] = useState(initial?.amount !== undefined ? String(initial.amount) : '')
   const [effort, setEffort] = useState<number | null>(initial?.effort ?? null)
   const [rating, setRating] = useState<number | null>(initial?.rating ?? null)
   const [notes, setNotes] = useState(initial?.notes ?? '')
@@ -84,6 +87,7 @@ function EntryForm({ type, initial, onDone }: { type: EventType; initial?: Event
 
   const workoutChips = useLiveQuery(() => suggestions(db, 'workout', day, DEFAULT_WORKOUTS), [day]) ?? DEFAULT_WORKOUTS
   const hobbyChips = useLiveQuery(() => suggestions(db, 'hobby', day), [day]) ?? []
+  const savingChips = useLiveQuery(() => suggestions(db, 'saving', day, DEFAULT_SAVINGS), [day]) ?? DEFAULT_SAVINGS
   const people = useLiveQuery(() => recentPeople(db), []) ?? []
 
   // Smart defaults: last values used for this type.
@@ -100,6 +104,8 @@ function EntryForm({ type, initial, onDone }: { type: EventType; initial?: Event
         if (l.name) setSubtype(l.name)
         if (l.minutes) setMinutes(l.minutes)
       })
+    if (type === 'saving')
+      lastUsed<{ label?: string }>(db, 'saving', {}).then((l) => setSubtype(l.label || 'Savings'))
     if (type === 'social') lastUsed(db, 'social', { kind: 'in_person' as InteractionKind }).then((l) => setKind(l.kind))
   }, [type, initial])
 
@@ -108,6 +114,7 @@ function EntryForm({ type, initial, onDone }: { type: EventType; initial?: Event
     : type === 'hobby' ? !!subtype && minutes > 0
     : type === 'social' ? !!initial || names.length > 0
     : type === 'note' ? title.trim().length > 0
+    : type === 'saving' ? Number(amount) > 0 && Number.isFinite(Number(amount))
     : true
 
   const at = when ? fromLocalInput(when) : undefined
@@ -120,6 +127,7 @@ function EntryForm({ type, initial, onDone }: { type: EventType; initial?: Event
       if (type === 'hobby') Object.assign(patch, { title: subtype!, subtype: subtype!, durationMin: minutes })
       if (type === 'fun') Object.assign(patch, { title: title.trim() || 'Something fun', subtype: subtype ?? undefined, rating: rating ?? undefined })
       if (type === 'note') Object.assign(patch, { title: title.trim() })
+      if (type === 'saving') Object.assign(patch, { title: subtype || 'Saved', subtype: subtype ?? undefined, amount: Math.round(Number(amount) * 100) / 100 })
       if (type === 'social') Object.assign(patch, { subtype: kind })
       await updateEvent(db, initial.id, patch)
       toast({ message: 'Updated' })
@@ -139,9 +147,11 @@ function EntryForm({ type, initial, onDone }: { type: EventType; initial?: Event
     } else if (type === 'fun') {
       e = await addFun(db, { title, kind: subtype ?? undefined, rating: rating ?? undefined, notes: n, at })
       message = `Logged “${e.title}”`
+    } else if (type === 'saving') {
+      e = await addSaving(db, { amount: Number(amount), label: subtype ?? undefined, notes: n, at })
+      message = `Saved $${Number(amount).toLocaleString('en-US')}`
     } else {
-      e = await addNote(db, { text: title, at })
-      message = 'Note saved'
+      return onDone() // notes can only be edited
     }
     toast({ message, action: { label: 'Undo', run: async () => void (await deleteEvent(db, e.id)) } })
     onDone()
@@ -163,6 +173,20 @@ function EntryForm({ type, initial, onDone }: { type: EventType; initial?: Event
           <div className="field"><span className="pixel-label">Minutes</span>
             <Chips label="Minutes" options={[...new Set([...MINUTES, minutes])].sort((a, b) => a - b).map(String)} value={String(minutes)} onChange={(v) => setMinutes(Number(v))} allowNew newLabel="+ Other" /></div>
           <div className="field"><Marks label="Effort" value={effort} onChange={setEffort} color="var(--health)" /></div>
+        </>
+      )}
+
+      {type === 'saving' && (
+        <>
+          <div className="field"><label className="pixel-label" htmlFor="qa-amount">Amount</label>
+            <div className="row">
+              <span className="big-num" aria-hidden="true">$</span>
+              <input id="qa-amount" className="input" inputMode="decimal" autoFocus={!initial} value={amount}
+                onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="50" style={{ width: '8rem' }} />
+            </div></div>
+          <div className="field"><span className="pixel-label">For</span>
+            <Chips label="Saved for" options={savingChips} value={subtype} onChange={setSubtype} allowNew /></div>
+          <p className="small soft" style={{ margin: 0 }}>Money you set aside on purpose. Bank syncing comes later.</p>
         </>
       )}
 

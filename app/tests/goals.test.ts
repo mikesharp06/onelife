@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { evaluate, goalHistory, goalProgress, periodBounds, dueCelebrations, markCelebrated } from '../src/domain/goals'
 import { aggregate, formatValue, getMetric } from '../src/domain/metrics'
-import { addWorkout, recordObservation, setDailyValue, saveCheckIn, addSocial } from '../src/domain/entries'
+import { addWorkout, recordObservation, setDailyValue, addSaving, addSocial } from '../src/domain/entries'
 import { newId, setMeta, type GoalRow } from '../src/db/schema'
 import { at, freshDb } from './helpers'
 
@@ -41,7 +41,8 @@ describe('aggregation', () => {
     expect(formatValue(getMetric('workouts'), 1)).toBe('1 workout')
     expect(formatValue(getMetric('workouts'), 3)).toBe('3 workouts')
     expect(formatValue(getMetric('hobby_minutes'), 90)).toBe('90 min')
-    expect(formatValue(getMetric('mood'), 3.456)).toBe('3.5/5')
+    expect(formatValue(getMetric('sleep_quality'), 3.456)).toBe('3.5/5')
+    expect(formatValue(getMetric('money_saved'), 250)).toBe('$250')
   })
 })
 
@@ -61,7 +62,7 @@ describe('goal evaluation', () => {
     const g = goal({ metricKey: 'sleep_quality', target: 4 })
     expect(evaluate(g, 3.5, thu)).toMatchObject({ state: 'behind', headline: '3.5/5 · target 4/5' })
     expect(evaluate(g, null, thu).state).toBe('no_data')
-    const r = goal({ metricKey: 'mood', direction: 'range', target: 3, targetMax: 4 })
+    const r = goal({ metricKey: 'sleep_quality', direction: 'range', target: 3, targetMax: 4 })
     expect(evaluate(r, 3.5, thu).state).toBe('within')
   })
 })
@@ -111,11 +112,13 @@ describe('progress from real entries', () => {
     expect((await dueCelebrations(db, '2026-12-17')).map((d) => d.id)).toEqual([`${g.id}:2026-12-07`])
   })
 
-  it('mood and people metrics read check-ins and interactions', async () => {
+  it('money and people metrics read savings and interactions', async () => {
     const db = await freshDb()
-    await saveCheckIn(db, '2026-12-15', { mood: 4 })
-    await saveCheckIn(db, '2026-12-16', { mood: 2 })
-    expect((await goalProgress(db, goal({ metricKey: 'mood', target: 4 }), '2026-12-17')).value).toBe(3)
+    await addSaving(db, { amount: 200, label: 'Trip fund', at: at('2026-12-01') })
+    await addSaving(db, { amount: 50.5, at: at('2026-12-16') })
+    await addSaving(db, { amount: 999, at: at('2026-11-30') }) // last month
+    const saved = await goalProgress(db, goal({ area: 'money', metricKey: 'money_saved', target: 500, period: 'month' }), '2026-12-17')
+    expect(saved.value).toBe(250.5)
     await addSocial(db, { names: ['Alex', 'Sam'], kind: 'in_person', at: at('2026-12-15') })
     await addSocial(db, { names: ['alex'], kind: 'call', at: at('2026-12-15', 20) })
     expect((await goalProgress(db, goal({ metricKey: 'people_seen', target: 2 }), '2026-12-17')).value).toBe(2)

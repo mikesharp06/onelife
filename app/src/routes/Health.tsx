@@ -7,6 +7,7 @@ import { StampGrid } from '../components/StampGrid'
 import { LineChart } from '../components/LineChart'
 import { EntryList } from '../components/EntryList'
 import { PixelIcon } from '../components/PixelIcon'
+import { AreaGoals } from '../components/AreaGoals'
 import { useQuickAdd } from '../components/QuickAdd'
 import { useToast } from '../components/Toast'
 import { useDay } from '../app/useDay'
@@ -38,6 +39,8 @@ export function Health() {
         <PixelIcon name="health" size={28} />
         <h1 style={{ margin: 0, color: 'var(--ink)' }}>Health</h1>
       </header>
+
+      <AreaGoals area="health" />
 
       <section className="card health" aria-label="Quick logs">
         <h2>Today</h2>
@@ -85,7 +88,7 @@ export function Health() {
         <p className="margin-note" style={{ margin: 0 }}>steps and sleep hours arrive with Apple Health in Phase 2</p>
       </section>
 
-      <section className="card">
+      <section className="card" aria-label="Recent workouts">
         <h2>Recent workouts</h2>
         <EntryList events={recent} showDay empty="No workouts yet." />
       </section>

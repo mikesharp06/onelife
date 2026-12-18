@@ -179,6 +179,8 @@ export const GOAL_TEMPLATES: GoalTemplate[] = [
   { title: '3 hours of hobbies a week', area: 'fun', metricKey: 'hobby_minutes', direction: 'at_least', target: 180, period: 'week' },
   { title: 'At most 6 drinks a week', area: 'health', metricKey: 'drinks', direction: 'at_most', target: 6, period: 'week' },
   { title: 'Sleep quality 4 or better', area: 'health', metricKey: 'sleep_quality', direction: 'at_least', target: 4, period: 'week' },
+  { title: 'Save $500 a month', area: 'money', metricKey: 'money_saved', direction: 'at_least', target: 500, period: 'month' },
+  { title: 'Save $100 a week', area: 'money', metricKey: 'money_saved', direction: 'at_least', target: 100, period: 'week' },
 ]
 
 /** Metrics a goal can be built on right now (future data sources hidden). */

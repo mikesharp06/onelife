@@ -10,11 +10,10 @@ import '@fontsource/silkscreen/400.css'
 import './styles/tokens.css'
 import './styles/base.css'
 import { applyTheme, getThemeChoice } from './app/theme'
-import { Shell } from './app/Shell'
+import { Home, Shell } from './app/Shell'
 import { LockGate } from './app/LockGate'
 import { UpdatePrompt } from './app/UpdatePrompt'
-import { Today } from './routes/Today'
-import { Placeholder } from './routes/Placeholder'
+import { Money } from './routes/Money'
 import { Health } from './routes/Health'
 import { Fun } from './routes/Fun'
 import { Goals, GoalForm } from './routes/Goals'
@@ -55,20 +54,19 @@ createRoot(document.getElementById('root')!).render(
       <LockGate>
         <Routes>
           <Route element={<Shell />}>
-            <Route index element={<Today />} />
+            <Route index element={<Home />} />
             <Route path="health" element={<Health />} />
-            <Route path="money" element={<Placeholder area="money" />} />
+            <Route path="money" element={<Money />} />
             <Route path="fun" element={<Fun />} />
             <Route path="goals" element={<Goals />} />
             <Route path="goals/new" element={<GoalForm />} />
             <Route path="goals/:id" element={<GoalDetail />} />
             <Route path="goals/:id/edit" element={<GoalForm />} />
             <Route path="log/:kind" element={<Log />} />
-            <Route path="review" element={<Placeholder area="review" />} />
             <Route path="settings" element={<Settings />} />
             <Route path="design" element={<Design />} />
             <Route path="shortcut-test" element={<ShortcutTest />} />
-            <Route path="*" element={<Today />} />
+            <Route path="*" element={<Home />} />
           </Route>
         </Routes>
       </LockGate>

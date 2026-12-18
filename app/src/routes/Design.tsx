@@ -104,9 +104,8 @@ function Palette({ theme }: { theme: string }) {
 
 export function Design() {
   const [theme, setTheme, resolved] = useTheme()
-  const [mood, setMood] = useState<number | null>(4)
-  const [energy, setEnergy] = useState<number | null>(3)
-  const [stress, setStress] = useState<number | null>(2)
+  const [sleep, setSleep] = useState<number | null>(4)
+  const [effort, setEffort] = useState<number | null>(3)
   const [cheer, setCheer] = useState(false)
   const done = useCallback(() => setCheer(false), [])
 
@@ -198,10 +197,9 @@ export function Design() {
 
       <section className="card ruled">
         <span className="tape" aria-hidden="true" />
-        <h2>Daily check-in</h2>
-        <Marks label="Mood" value={mood} onChange={setMood} color="var(--fun)" />
-        <Marks label="Energy" value={energy} onChange={setEnergy} color="var(--health)" />
-        <Marks label="Stress" value={stress} onChange={setStress} color="var(--money)" />
+        <h2>Marks</h2>
+        <Marks label="Sleep" value={sleep} onChange={setSleep} color="var(--health)" />
+        <Marks label="Effort" value={effort} onChange={setEffort} color="var(--fun)" />
         <p className="margin-note" style={{ marginTop: 'var(--space-3)' }}>
           one tap each, no sliders
         </p>

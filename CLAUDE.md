@@ -63,7 +63,7 @@ Calm and elegant first; 8-bit, anime and punk as accents.
 - Index cards, tape, stickers, halftone, subtle paper grain. No glassmorphism, neon gradients or heavy shadows.
 - The avatar (`app/src/pixel/sprites.ts`) and pixel icons are original art. Keep it that way: no characters from existing games or anime.
 - Motion 150–250 ms; respect `prefers-reduced-motion`.
-- Bottom nav: Today · Health · Money · Fun · Review. 44px tap targets, safe-area insets.
+- Bottom nav: Health · Money · Fun only; `#/` opens the last tab used. Each area page starts with its goals. 44px tap targets, safe-area insets.
 
 ## Commands (run in `app/`)
 

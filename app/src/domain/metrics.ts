@@ -8,7 +8,7 @@ export interface MetricDef {
   name: string
   unit: string // shown after numbers, e.g. 'min'; '' for plain counts
   noun?: [string, string] // singular/plural for counts, e.g. ['workout', 'workouts']
-  area: Area | 'mind'
+  area: Area
   aggregation: Aggregation
   decimals: number
   /** Not yet fed by any source (Phase 2 data). Hidden from goal templates. */
@@ -20,7 +20,7 @@ function bump(m: DailyValues, day: string, by: number) {
   m.set(day, (m.get(day) ?? 0) + by)
 }
 
-const eventsOfType = (type: string, field?: 'durationMin') =>
+const eventsOfType = (type: string, field?: 'durationMin' | 'amount') =>
   async (db: OneLifeDB, from: string, to: string) => {
     const m: DailyValues = new Map()
     const rows = await db.event.where('day').between(from, to, true, true).filter((e) => e.type === type).toArray()
@@ -50,16 +50,6 @@ const observations = (metricKey: string, mode: 'sum' | 'last' | 'avg') =>
     return m
   }
 
-const checkInField = (field: 'mood' | 'energy' | 'stress') =>
-  async (db: OneLifeDB, from: string, to: string) => {
-    const m: DailyValues = new Map()
-    for (const c of await db.checkIn.where('day').between(from, to, true, true).toArray()) {
-      const v = c[field]
-      if (v !== undefined) m.set(c.day, v)
-    }
-    return m
-  }
-
 async function peopleSeen(db: OneLifeDB, from: string, to: string) {
   const byDay = new Map<string, Set<string>>()
   for (const i of await db.interaction.where('day').between(from, to, true, true).toArray()) {
@@ -77,9 +67,7 @@ const defs: MetricDef[] = [
   { key: 'drinks', name: 'Drinks', unit: '', noun: ['drink', 'drinks'], area: 'health', aggregation: 'sum', decimals: 0, daily: observations('drinks', 'sum') },
   { key: 'steps', name: 'Steps', unit: '', noun: ['step', 'steps'], area: 'health', aggregation: 'avg', decimals: 0, future: true, daily: observations('steps', 'sum') },
   { key: 'sleep_hours', name: 'Sleep', unit: 'h', area: 'health', aggregation: 'avg', decimals: 1, future: true, daily: observations('sleep_hours', 'sum') },
-  { key: 'mood', name: 'Mood', unit: '/5', area: 'mind', aggregation: 'avg', decimals: 1, daily: checkInField('mood') },
-  { key: 'energy', name: 'Energy', unit: '/5', area: 'mind', aggregation: 'avg', decimals: 1, daily: checkInField('energy') },
-  { key: 'stress', name: 'Stress', unit: '/5', area: 'mind', aggregation: 'avg', decimals: 1, daily: checkInField('stress') },
+  { key: 'money_saved', name: 'Money saved', unit: '$', area: 'money', aggregation: 'sum', decimals: 0, daily: eventsOfType('saving', 'amount') },
   { key: 'people_seen', name: 'Times with people', unit: '', noun: ['time with people', 'times with people'], area: 'fun', aggregation: 'sum', decimals: 0, daily: peopleSeen },
   { key: 'social_events', name: 'Social plans', unit: '', noun: ['plan', 'plans'], area: 'fun', aggregation: 'count', decimals: 0, daily: eventsOfType('social') },
   { key: 'fun_events', name: 'Fun things', unit: '', noun: ['fun thing', 'fun things'], area: 'fun', aggregation: 'count', decimals: 0, daily: eventsOfType('fun') },
@@ -107,8 +95,9 @@ export function aggregate(agg: Aggregation, daily: DailyValues, from: string, to
 export function formatValue(metric: MetricDef, v: number | null, withUnit = true): string {
   if (v === null) return '—'
   const n = v.toLocaleString('en-US', { maximumFractionDigits: metric.decimals, minimumFractionDigits: 0 })
-  if (!withUnit) return n
+  if (!withUnit) return metric.unit === '$' ? `$${n}` : n
   if (metric.noun) return `${n} ${v === 1 ? metric.noun[0] : metric.noun[1]}`
   if (metric.unit.startsWith('/')) return `${n}${metric.unit}`
+  if (metric.unit === '$') return `$${n}`
   return metric.unit ? `${n} ${metric.unit}` : n
 }

@@ -6,7 +6,7 @@ Log from the Home Screen, the Action button or Siri.
 
 1. Run the Shortcut. It asks its question ("Minutes?") and copies the entry.
 2. A notification says "Open OneLife to save".
-3. Open OneLife and tap **Save from Shortcut** on Today. The first time, iOS asks to allow pasting.
+3. Open OneLife and tap **Save from Shortcut** at the top of any page. The first time, iOS asks to allow pasting.
 
 The **Save from Shortcut** button is on by default (Settings → Tracking → Shortcut handoff). Each entry saves once, even if you tap twice.
 
@@ -28,10 +28,9 @@ Name it **Log workout**.
 |---|---|
 | Saw someone | Ask for Input (Text, "Who?") → `log/saw?name=<Provided Input>&ref=<Current Date>` |
 | Called someone | Ask for Input (Text, "Who?") → `log/saw?name=<Provided Input>&kind=call&ref=<Current Date>` |
-| Quick check-in | Choose from Menu "Mood?" (1–5) → `log/checkin?mood=<Menu Result>` |
+| Saved money | Ask for Number "How much?" → `log/saved?amount=<Provided Input>&ref=<Current Date>` |
 | Hobby session | Choose from Menu (your hobbies) + Ask for Input (Number, "Minutes?") → `log/hobby?name=<Menu Result>&min=<Provided Input>&ref=<Current Date>` |
 | Fun thing | Ask for Input (Text, "What?") → **URL Encode** → `log/fun?title=<URL Encoded Text>&ref=<Current Date>` |
-| Note | **Dictate Text** → **URL Encode** → `log/note?text=<URL Encoded Text>&ref=<Current Date>` |
 | One drink | `log/obs?metric=drinks&value=1&ref=<Current Date>` |
 
 Use **URL Encode** before any free text (names with spaces work without it, but notes need it).
@@ -50,8 +49,7 @@ Use **URL Encode** before any free text (names with spaces work without it, but 
 | Saw someone | `log/saw?name=Alex,Sam&kind=in_person` (`kind`: `in_person`, `call`, `text`) |
 | Fun thing | `log/fun?title=Trivia%20night&rating=5&kind=Outing` |
 | Hobby | `log/hobby?name=Guitar&min=45` |
-| Note | `log/note?text=Call%20the%20dentist` |
-| Check-in | `log/checkin?mood=4&energy=3&stress=2` (any of the three) |
+| Saved money | `log/saved?amount=50&label=Trip%20fund` |
 | Measurement | `log/obs?metric=drinks&value=1` (also `sleep_quality`, `weight`) |
 
 `ref=<unique>` on any entry makes it save only once.

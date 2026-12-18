@@ -306,7 +306,9 @@ function Tracking() {
       <p className="small" style={{ marginTop: 'var(--space-3)', marginBottom: 0 }}>
         <a href="https://github.com/mikesharp06/onelife/blob/main/docs/shortcuts.md" target="_blank" rel="noreferrer">How to set up Shortcuts</a>
         {' · '}
-        <Link to="/goals">Goals</Link>
+        <Link to="/goals">All goals</Link>
+        {' · '}
+        <Link to="/design">Style tile</Link>
       </p>
     </section>
   )

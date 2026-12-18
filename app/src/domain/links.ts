@@ -1,7 +1,6 @@
 import { getMeta, setMeta, type InteractionKind, type OneLifeDB } from '../db/schema'
-import { addFun, addHobby, addNote, addSocial, addWorkout, recordObservation, saveCheckIn } from './entries'
+import { addFun, addHobby, addSaving, addSocial, addWorkout, recordObservation } from './entries'
 import { METRICS } from './metrics'
-import { today } from '../lib/time'
 
 /**
  * Shortcut links: #/log/<kind>?params. Used both when a link opens the app directly and when a
@@ -13,8 +12,7 @@ export type LogCommand =
   | { kind: 'saw'; names: string[]; how: InteractionKind; notes?: string }
   | { kind: 'fun'; title: string; rating?: number; funKind?: string; notes?: string }
   | { kind: 'hobby'; name: string; minutes: number; notes?: string }
-  | { kind: 'note'; text: string }
-  | { kind: 'checkin'; mood?: number; energy?: number; stress?: number }
+  | { kind: 'saved'; amount: number; label?: string; notes?: string }
   | { kind: 'obs'; metricKey: string; value: number }
 
 export type ParseResult = { ok: true; command: LogCommand; ref?: string } | { ok: false; error: string }
@@ -57,21 +55,15 @@ export function parseLog(kind: string, p: URLSearchParams): ParseResult {
       if (minutes === undefined || Number.isNaN(minutes)) return bad('A hobby session needs minutes.')
       return { ok: true, ref, command: { kind, name, minutes, notes: text(p.get('note')) } }
     }
-    case 'note': {
-      const t = text(p.get('text'), 2000)
-      if (!t) return bad('The note is empty.')
-      return { ok: true, ref, command: { kind, text: t } }
-    }
-    case 'checkin': {
-      const [mood, energy, stress] = ['mood', 'energy', 'stress'].map((k) => int(p.get(k), 1, 5))
-      if ([mood, energy, stress].some((v) => Number.isNaN(v))) return bad('Check-in values must be 1 to 5.')
-      if ([mood, energy, stress].every((v) => v === undefined)) return bad('Add mood, energy or stress.')
-      return { ok: true, ref, command: { kind, mood, energy, stress } }
+    case 'saved': {
+      const amount = Number(p.get('amount'))
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) return bad('Add an amount, like amount=50.')
+      return { ok: true, ref, command: { kind, amount, label: text(p.get('label'), 60), notes: text(p.get('note')) } }
     }
     case 'obs': {
       const metricKey = p.get('metric') ?? ''
       const value = Number(p.get('value'))
-      if (!METRICS[metricKey] || ['workouts', 'workout_minutes', 'mood', 'energy', 'stress', 'people_seen', 'social_events', 'fun_events', 'hobby_minutes'].includes(metricKey))
+      if (!METRICS[metricKey] || ['workouts', 'workout_minutes', 'money_saved', 'people_seen', 'social_events', 'fun_events', 'hobby_minutes'].includes(metricKey))
         return bad('Unknown measurement.')
       if (!Number.isFinite(value) || value < 0 || value > 1_000_000) return bad('The value must be a number.')
       return { ok: true, ref, command: { kind, metricKey, value } }
@@ -122,14 +114,9 @@ export async function applyLog(db: OneLifeDB, r: Extract<ParseResult, { ok: true
       const e = await addHobby(db, { name: c.name, minutes: c.minutes, notes: c.notes, sourceRef })
       return { duplicate: false, summary: `Logged ${c.name}, ${c.minutes} min`, eventId: e.id }
     }
-    case 'note': {
-      const e = await addNote(db, { text: c.text, sourceRef })
-      return { duplicate: false, summary: 'Note saved', eventId: e.id }
-    }
-    case 'checkin': {
-      const patch = Object.fromEntries(Object.entries({ mood: c.mood, energy: c.energy, stress: c.stress }).filter(([, v]) => v !== undefined))
-      await saveCheckIn(db, today(), patch)
-      return { duplicate: false, summary: 'Check-in saved' }
+    case 'saved': {
+      const e = await addSaving(db, { amount: c.amount, label: c.label, notes: c.notes, sourceRef })
+      return { duplicate: false, summary: `Saved $${c.amount.toLocaleString('en-US')}`, eventId: e.id }
     }
     case 'obs': {
       await recordObservation(db, { metricKey: c.metricKey, value: c.value, source: 'shortcut', sourceRef: r.ref })

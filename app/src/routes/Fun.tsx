@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/schema'
 import { EntryList } from '../components/EntryList'
 import { PixelIcon } from '../components/PixelIcon'
+import { AreaGoals } from '../components/AreaGoals'
 import { useQuickAdd } from '../components/QuickAdd'
 import { useDay } from '../app/useDay'
 import { diffDays } from '../lib/time'
@@ -36,6 +37,8 @@ export function Fun() {
         <h1 style={{ margin: 0, color: 'var(--ink)' }}>Fun</h1>
       </header>
 
+      <AreaGoals area="fun" />
+
       <section className="card fun">
         <div className="spread"><h2>People</h2><button className="btn quiet small" onClick={() => open('social')}>+ Saw someone</button></div>
         {people.length === 0 ? (
@@ -58,7 +61,7 @@ export function Fun() {
         <EntryList events={social} showDay empty="Nothing yet." />
       </section>
 
-      <section className="card fun">
+      <section className="card fun" aria-label="Fun things">
         <div className="spread"><h2>Fun things</h2><button className="btn quiet small" onClick={() => open('fun')}>+ Add</button></div>
         <EntryList events={fun} showDay empty="Nothing yet. What was the last thing that made you smile?" />
       </section>

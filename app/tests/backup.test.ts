@@ -109,17 +109,30 @@ describe('format migrations', () => {
     const preview = await parseImport(JSON.stringify(v1))
     expect(preview.migratedFrom).toBe(1)
     expect(preview.file.data.event).toEqual([])
+    expect('checkIn' in preview.file.data).toBe(false)
     await applyImport(db, preview)
     expect((await db.meta.get('avatar.name'))?.value).toBe('Old')
   })
 
-  it('round-trips Phase 1 stores', async () => {
+  it('imports a format-2 backup and drops its check-ins', async () => {
+    const { sha256Hex } = await import('../src/lib/encoding')
+    const ev = { id: 'e1', type: 'workout', title: 'Run', startAt: '2026-12-16T15:00:00.000Z', day: '2026-12-16', durationMin: 30, createdAt: '2026-12-16T15:00:00.000Z' }
+    const data = { meta: [], integration: [], checkIn: [{ day: '2026-12-16', mood: 4, updatedAt: 'x' }], event: [ev], observation: [], person: [], interaction: [], goal: [], celebration: [] }
+    const v2 = { app: 'onelife', format: 2, exportedAt: '2026-12-17T00:00:00Z', appVersion: 'x', counts: {}, checksum: await sha256Hex(JSON.stringify(data)), data }
+    const preview = await parseImport(JSON.stringify(v2))
+    expect(preview.migratedFrom).toBe(2)
+    expect('checkIn' in preview.file.data).toBe(false)
+    await applyImport(db, preview)
+    expect(await db.event.count()).toBe(1)
+  })
+
+  it('round-trips every store', async () => {
     const { seed } = await import('../src/dev/seed')
     await seed(db, '2026-12-17', 30)
     const file = await buildExport(db)
     const fresh = new OneLifeDB(`test-${n++}`)
     await applyImport(fresh, await parseImport(JSON.stringify(file)))
-    for (const s of ['event', 'checkIn', 'observation', 'person', 'interaction', 'goal'] as const)
+    for (const s of ['event', 'observation', 'person', 'interaction', 'goal'] as const)
       expect(await fresh.table(s).count(), s).toBe(await db.table(s).count())
   })
 })

@@ -2,7 +2,6 @@ import {
   getMeta,
   newId,
   setMeta,
-  type CheckInRow,
   type EventRow,
   type InteractionKind,
   type InteractionRow,
@@ -37,17 +36,6 @@ async function addEvent(db: OneLifeDB, e: Omit<EventRow, 'id' | 'day' | 'created
   const row: EventRow = { ...rest, id: newId(), startAt, day: toLocalDay(startAt), createdAt: nowIso() }
   await db.event.add(row)
   return row
-}
-
-// ---------- Check-in ----------
-export function saveCheckIn(db: OneLifeDB, day: string, patch: Partial<Omit<CheckInRow, 'day'>>) {
-  // A transaction serializes rapid taps so one field can't overwrite another.
-  return db.transaction('rw', db.checkIn, async () => {
-    const prev = await db.checkIn.get(day)
-    const row: CheckInRow = { ...prev, ...patch, day, updatedAt: nowIso() }
-    await db.checkIn.put(row)
-    return row
-  })
 }
 
 // ---------- Quick-adds ----------
@@ -131,8 +119,18 @@ export async function addHobby(db: OneLifeDB, h: Common & { name: string; minute
   return row
 }
 
-export async function addNote(db: OneLifeDB, n: Common & { text: string }) {
-  return addEvent(db, { type: 'note', title: n.text.trim(), sourceRef: n.sourceRef, at: n.at })
+export async function addSaving(db: OneLifeDB, s: Common & { amount: number; label?: string }) {
+  const row = await addEvent(db, {
+    type: 'saving',
+    title: s.label?.trim() || 'Saved',
+    subtype: s.label?.trim() || undefined,
+    amount: Math.round(s.amount * 100) / 100,
+    notes: s.notes,
+    sourceRef: s.sourceRef,
+    at: s.at,
+  })
+  await setMeta(db, 'lastUsed.saving', { label: s.label?.trim() || '' })
+  return row
 }
 
 // ---------- Health observations ----------
@@ -210,11 +208,12 @@ export async function updateEvent(db: OneLifeDB, id: string, patch: Partial<Even
 }
 
 // ---------- Smart defaults ----------
+export const DEFAULT_SAVINGS = ['Savings', 'Emergency fund', 'Trip fund']
 export const DEFAULT_WORKOUTS = ['Walk', 'Run', 'Lift', 'Yoga', 'Bike']
 export const FUN_KINDS = ['Experience', 'Outing', 'Trip', 'Rest']
 
 /** Chip suggestions: what you've used most in the last 60 days, then the defaults. */
-export async function suggestions(db: OneLifeDB, type: 'workout' | 'hobby', day: string, defaults: string[] = []) {
+export async function suggestions(db: OneLifeDB, type: 'workout' | 'hobby' | 'saving', day: string, defaults: string[] = []) {
   const recent = await db.event.where('day').between(addDays(day, -60), day, true, true).filter((e) => e.type === type).toArray()
   const freq = new Map<string, number>()
   for (const e of recent) if (e.subtype) freq.set(e.subtype, (freq.get(e.subtype) ?? 0) + 1)

@@ -40,17 +40,7 @@ export interface SnapshotRow {
 
 export type Area = 'health' | 'money' | 'fun'
 
-export interface CheckInRow {
-  day: string // local YYYY-MM-DD (America/Chicago)
-  mood?: number // 1–5
-  energy?: number
-  stress?: number
-  journal?: string // plain text on device; see decision 010
-  tags?: string[]
-  updatedAt: string
-}
-
-export type EventType = 'workout' | 'social' | 'fun' | 'hobby' | 'note'
+export type EventType = 'workout' | 'social' | 'fun' | 'hobby' | 'saving' | 'note' // 'note': legacy, no longer created
 
 export interface EventRow {
   id: string
@@ -60,6 +50,7 @@ export interface EventRow {
   startAt: string // UTC ISO
   day: string // local day of startAt
   durationMin?: number
+  amount?: number // dollars, for 'saving'
   effort?: number // 1–5
   rating?: number // 1–5
   place?: string
@@ -126,7 +117,6 @@ export class OneLifeDB extends Dexie {
   lock!: EntityTable<LockRow, 'id'>
   integration!: EntityTable<IntegrationRow, 'provider'>
   snapshot!: EntityTable<SnapshotRow, 'id'>
-  checkIn!: EntityTable<CheckInRow, 'day'>
   event!: EntityTable<EventRow, 'id'>
   observation!: EntityTable<ObservationRow, 'id'>
   person!: EntityTable<PersonRow, 'id'>
@@ -152,6 +142,8 @@ export class OneLifeDB extends Dexie {
       goal: 'id, status, area',
       celebration: 'id',
     })
+    // Check-ins removed at the owner's request (decision 014).
+    this.version(3).stores({ checkIn: null })
   }
 }
 
@@ -165,7 +157,6 @@ export const db = new OneLifeDB(isDemo() ? 'onelife-demo' : 'onelife')
 export const EXPORTED_STORES = [
   'meta',
   'integration',
-  'checkIn',
   'event',
   'observation',
   'person',

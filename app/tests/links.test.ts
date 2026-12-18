@@ -8,16 +8,15 @@ describe('Shortcut link parsing', () => {
       ok: true, ref: 'a1', command: { kind: 'workout', type: 'Run', minutes: 30, effort: 3, notes: undefined },
     })
     expect(parseLogText('#/log/saw?name=Alex,%20Sam&kind=call')).toMatchObject({ ok: true, command: { names: ['Alex', 'Sam'], how: 'call' } })
-    expect(parseLogText('log/checkin?mood=4')).toMatchObject({ ok: true, command: { kind: 'checkin', mood: 4 } })
+    expect(parseLogText('log/saved?amount=50&label=Trip%20fund')).toMatchObject({ ok: true, command: { kind: 'saved', amount: 50, label: 'Trip fund' } })
     expect(parseLogText('log/obs?metric=drinks&value=1')).toMatchObject({ ok: true })
-    expect(parseLogText('log/note?text=hello')).toMatchObject({ ok: true, command: { text: 'hello' } })
     expect(parseLogText('log/hobby?name=Guitar&min=45')).toMatchObject({ ok: true })
     expect(parseLogText('log/fun?title=Trivia&rating=5')).toMatchObject({ ok: true })
   })
 
   it('rejects bad input with a friendly reason', () => {
     for (const bad of ['log/workout', 'log/workout?min=0', 'log/workout?min=30&effort=9', 'log/saw', 'log/saw?name=A&kind=fax',
-      'log/checkin', 'log/checkin?mood=7', 'log/obs?metric=workouts&value=1', 'log/obs?metric=nope&value=1', 'log/dance', 'hello']) {
+      'log/checkin?mood=4', 'log/note?text=hi', 'log/saved', 'log/saved?amount=-5', 'log/obs?metric=money_saved&value=5', 'log/obs?metric=workouts&value=1', 'log/obs?metric=nope&value=1', 'log/dance', 'hello']) {
       const r = parseLogText(bad)
       expect(r.ok, bad).toBe(false)
       if (!r.ok) expect(r.error.length).toBeGreaterThan(5)
@@ -45,14 +44,14 @@ describe('applying links', () => {
     expect(await db.interaction.count()).toBe(1)
   })
 
-  it('check-ins merge into today', async () => {
+  it('saves money entries once per ref', async () => {
     const db = await freshDb()
-    for (const t of ['log/checkin?mood=4', 'log/checkin?energy=2']) {
-      const r = parseLogText(t)
+    for (let i = 0; i < 2; i++) {
+      const r = parseLogText('log/saved?amount=25&ref=s1')
       if (r.ok) await applyLog(db, r)
     }
-    const rows = await db.checkIn.toArray()
+    const rows = await db.event.where('type').equals('saving').toArray()
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ mood: 4, energy: 2 })
+    expect(rows[0]).toMatchObject({ amount: 25, title: 'Saved' })
   })
 })

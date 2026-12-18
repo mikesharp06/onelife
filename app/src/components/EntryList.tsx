@@ -5,6 +5,7 @@ import { QUICK_TYPES, useQuickAdd } from './QuickAdd'
 
 function meta(e: EventRow) {
   const bits: string[] = []
+  if (e.amount !== undefined) bits.push(`$${e.amount.toLocaleString('en-US')}`)
   if (e.durationMin) bits.push(`${e.durationMin} min`)
   if (e.effort) bits.push(`effort ${e.effort}/5`)
   if (e.rating) bits.push(`${'★'.repeat(e.rating)}`)
