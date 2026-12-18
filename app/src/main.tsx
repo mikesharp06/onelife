@@ -17,6 +17,7 @@ import { Today } from './routes/Today'
 import { Placeholder } from './routes/Placeholder'
 import { Settings } from './routes/Settings'
 import { Design } from './routes/Design'
+import { ShortcutTest } from './routes/ShortcutTest'
 import { db, getMeta, setMeta } from './db/schema'
 import { FIRST_OPEN_META } from './app/backupReminder'
 import { requestPersistence } from './lib/storage'
@@ -42,6 +43,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="review" element={<Placeholder area="review" />} />
             <Route path="settings" element={<Settings />} />
             <Route path="design" element={<Design />} />
+            <Route path="shortcut-test" element={<ShortcutTest />} />
             <Route path="*" element={<Today />} />
           </Route>
         </Routes>
