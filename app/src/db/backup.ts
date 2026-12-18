@@ -7,7 +7,7 @@ import { sha256Hex } from '../lib/encoding'
  * - never remove a migration; old files must always import
  * - bump EXPORT_FORMAT and add MIGRATIONS[oldFormat] whenever `data` changes shape
  */
-export const EXPORT_FORMAT = 1
+export const EXPORT_FORMAT = 2
 
 export type ExportData = Record<ExportedStore, Record<string, unknown>[]>
 
@@ -23,19 +23,33 @@ export interface ExportFile {
 
 /** MIGRATIONS[n] converts format n data into format n + 1. */
 const MIGRATIONS: Record<number, (data: Record<string, unknown[]>) => Record<string, unknown[]>> =
-  {}
+  {
+    // 1 → 2: Phase 1 adds capture and goal stores. Old files simply have none.
+    1: (data) => ({
+      ...data,
+      checkIn: [],
+      event: [],
+      observation: [],
+      person: [],
+      interaction: [],
+      goal: [],
+      celebration: [],
+    }),
+  }
 
 export class BackupError extends Error {}
 
 export const LAST_EXPORT_META = 'backup.lastExportAt'
 
 async function collect(database: OneLifeDB): Promise<ExportData> {
-  const meta = (await database.meta.toArray()).filter((r) => !SECRET_META_KEYS.has(r.key))
-  const integration = (await database.integration.toArray()).map((row) => {
+  const out: Record<string, unknown[]> = {}
+  for (const store of EXPORTED_STORES) out[store] = await database.table(store).toArray()
+  out.meta = (out.meta as { key: string }[]).filter((r) => !SECRET_META_KEYS.has(r.key))
+  out.integration = (out.integration as { tokenCipher?: string }[]).map((row) => {
     const { tokenCipher: _drop, ...rest } = row
     return rest
   })
-  return { meta, integration } as unknown as ExportData
+  return out as ExportData
 }
 
 export async function buildExport(database: OneLifeDB, appVersion = 'dev'): Promise<ExportFile> {
@@ -97,13 +111,15 @@ export async function parseImport(text: string): Promise<ImportPreview> {
 }
 
 async function replaceAll(database: OneLifeDB, data: ExportData) {
-  await database.transaction('rw', database.meta, database.integration, async () => {
+  const tables = EXPORTED_STORES.map((s) => database.table(s))
+  await database.transaction('rw', tables, async () => {
     // Keep this device's encryption key; everything else is replaced.
     const keep = (await database.meta.toArray()).filter((r) => SECRET_META_KEYS.has(r.key))
-    await database.meta.clear()
-    await database.integration.clear()
-    await database.meta.bulkPut([...(data.meta as never[]), ...keep])
-    await database.integration.bulkPut(data.integration as never[])
+    for (const t of tables) await t.clear()
+    for (const store of EXPORTED_STORES) {
+      const rows = (data[store] ?? []) as never[]
+      await database.table(store).bulkPut(store === 'meta' ? [...rows, ...(keep as never[])] : rows)
+    }
   })
 }
 

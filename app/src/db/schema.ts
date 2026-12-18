@@ -38,11 +38,101 @@ export interface SnapshotRow {
   payload: string // JSON export taken right before an import, for undo
 }
 
+export type Area = 'health' | 'money' | 'fun'
+
+export interface CheckInRow {
+  day: string // local YYYY-MM-DD (America/Chicago)
+  mood?: number // 1–5
+  energy?: number
+  stress?: number
+  journal?: string // plain text on device; see decision 010
+  tags?: string[]
+  updatedAt: string
+}
+
+export type EventType = 'workout' | 'social' | 'fun' | 'hobby' | 'note'
+
+export interface EventRow {
+  id: string
+  type: EventType
+  title: string
+  subtype?: string // workout type, fun kind, hobby name
+  startAt: string // UTC ISO
+  day: string // local day of startAt
+  durationMin?: number
+  effort?: number // 1–5
+  rating?: number // 1–5
+  place?: string
+  notes?: string
+  personIds?: string[]
+  sourceRef?: string // set when created from a Shortcut link, for dedupe
+  createdAt: string
+}
+
+export interface ObservationRow {
+  id: string
+  metricKey: string
+  value: number
+  observedAt: string // UTC ISO
+  day: string
+  source: string // 'manual' | 'shortcut' | 'apple_health' | ...
+  sourceRef: string // unique per (metricKey, source)
+}
+
+export interface PersonRow {
+  id: string
+  name: string
+  relationship?: string
+  createdAt: string
+}
+
+export type InteractionKind = 'in_person' | 'call' | 'text' | 'other'
+
+export interface InteractionRow {
+  id: string
+  personId: string
+  eventId?: string
+  day: string
+  kind: InteractionKind
+  note?: string
+}
+
+export type GoalDirection = 'at_least' | 'at_most' | 'range'
+export type GoalPeriod = 'day' | 'week' | 'month'
+
+export interface GoalRow {
+  id: string
+  area: Area
+  title: string
+  why?: string
+  metricKey: string
+  target: number
+  targetMax?: number // for 'range'
+  direction: GoalDirection
+  period: GoalPeriod
+  startDay: string
+  endDay?: string
+  status: 'active' | 'paused' | 'done'
+  createdAt: string
+}
+
+export interface CelebrationRow {
+  id: string // `${goalId}:${periodStart}`
+  at: string
+}
+
 export class OneLifeDB extends Dexie {
   meta!: EntityTable<MetaRow, 'key'>
   lock!: EntityTable<LockRow, 'id'>
   integration!: EntityTable<IntegrationRow, 'provider'>
   snapshot!: EntityTable<SnapshotRow, 'id'>
+  checkIn!: EntityTable<CheckInRow, 'day'>
+  event!: EntityTable<EventRow, 'id'>
+  observation!: EntityTable<ObservationRow, 'id'>
+  person!: EntityTable<PersonRow, 'id'>
+  interaction!: EntityTable<InteractionRow, 'id'>
+  goal!: EntityTable<GoalRow, 'id'>
+  celebration!: EntityTable<CelebrationRow, 'id'>
 
   constructor(name = 'onelife') {
     super(name)
@@ -52,13 +142,37 @@ export class OneLifeDB extends Dexie {
       integration: 'provider',
       snapshot: 'id',
     })
+    // Phase 1: capture & goals.
+    this.version(2).stores({
+      checkIn: 'day',
+      event: 'id, type, day, startAt, sourceRef',
+      observation: 'id, metricKey, day, &[metricKey+source+sourceRef]',
+      person: 'id, name',
+      interaction: 'id, personId, day, eventId',
+      goal: 'id, status, area',
+      celebration: 'id',
+    })
   }
 }
 
-export const db = new OneLifeDB()
+/** Sample-data mode uses a separate database so real data is never touched. */
+export const DEMO_FLAG = 'onelife.demo'
+export const isDemo = () => typeof localStorage !== 'undefined' && localStorage.getItem(DEMO_FLAG) === '1'
+
+export const db = new OneLifeDB(isDemo() ? 'onelife-demo' : 'onelife')
 
 /** Stores included in a backup file. `lock` and `snapshot` are device-specific and stay out. */
-export const EXPORTED_STORES = ['meta', 'integration'] as const
+export const EXPORTED_STORES = [
+  'meta',
+  'integration',
+  'checkIn',
+  'event',
+  'observation',
+  'person',
+  'interaction',
+  'goal',
+  'celebration',
+] as const
 export type ExportedStore = (typeof EXPORTED_STORES)[number]
 
 export async function getMeta<T>(database: OneLifeDB, key: string, fallback: T): Promise<T> {
@@ -69,3 +183,5 @@ export async function getMeta<T>(database: OneLifeDB, key: string, fallback: T):
 export function setMeta(database: OneLifeDB, key: string, value: unknown) {
   return database.meta.put({ key, value })
 }
+
+export const newId = () => crypto.randomUUID()

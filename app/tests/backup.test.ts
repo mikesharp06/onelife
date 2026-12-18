@@ -101,6 +101,29 @@ describe('export / import', () => {
   })
 })
 
+describe('format migrations', () => {
+  it('imports a format-1 backup (Phase 0) into the current format', async () => {
+    const { sha256Hex } = await import('../src/lib/encoding')
+    const data = { meta: [{ key: 'avatar.name', value: 'Old' }], integration: [] }
+    const v1 = { app: 'onelife', format: 1, exportedAt: '2026-12-17T00:00:00Z', appVersion: 'x', counts: {}, checksum: await sha256Hex(JSON.stringify(data)), data }
+    const preview = await parseImport(JSON.stringify(v1))
+    expect(preview.migratedFrom).toBe(1)
+    expect(preview.file.data.event).toEqual([])
+    await applyImport(db, preview)
+    expect((await db.meta.get('avatar.name'))?.value).toBe('Old')
+  })
+
+  it('round-trips Phase 1 stores', async () => {
+    const { seed } = await import('../src/dev/seed')
+    await seed(db, '2026-12-17', 30)
+    const file = await buildExport(db)
+    const fresh = new OneLifeDB(`test-${n++}`)
+    await applyImport(fresh, await parseImport(JSON.stringify(file)))
+    for (const s of ['event', 'checkIn', 'observation', 'person', 'interaction', 'goal'] as const)
+      expect(await fresh.table(s).count(), s).toBe(await db.table(s).count())
+  })
+})
+
 describe('csv', () => {
   it('quotes commas, quotes and nested values', () => {
     const csv = toCsv([{ a: 'x,y', b: 'say "hi"', c: { n: 1 } }, { a: 'plain' }])

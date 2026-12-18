@@ -66,3 +66,41 @@ export const nowIso = () => new Date().toISOString()
 export function daysBetween(fromIso: string, to = new Date()): number {
   return Math.floor((to.getTime() - new Date(fromIso).getTime()) / 86_400_000)
 }
+
+/** Calendar arithmetic on local-day strings (no time zone involved). */
+export function addDays(day: LocalDay, n: number): LocalDay {
+  const [y, m, d] = day.split('-').map(Number)
+  const t = new Date(Date.UTC(y, m - 1, d + n))
+  return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`
+}
+
+/** 0 = Monday … 6 = Sunday. */
+export function weekdayMon0(day: LocalDay): number {
+  const [y, m, d] = day.split('-').map(Number)
+  return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7
+}
+
+export function daysInMonth(day: LocalDay): number {
+  const [y, m] = day.split('-').map(Number)
+  return new Date(Date.UTC(y, m, 0)).getUTCDate()
+}
+
+export function diffDays(a: LocalDay, b: LocalDay): number {
+  const toUtc = (s: LocalDay) => {
+    const [y, m, d] = s.split('-').map(Number)
+    return Date.UTC(y, m - 1, d)
+  }
+  return Math.round((toUtc(b) - toUtc(a)) / 86_400_000)
+}
+
+export const today = () => toLocalDay(new Date())
+
+/** Short label like "Dec 17" for a local day. */
+export function shortDay(day: LocalDay): string {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  })
+}
