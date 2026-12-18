@@ -1,5 +1,7 @@
 import { NavLink, Outlet, Link, useLocation } from 'react-router'
 import { PixelIcon } from '../components/PixelIcon'
+import { useQuickAdd } from '../components/QuickAdd'
+import { DEMO_FLAG, isDemo } from '../db/schema'
 import type { IconName } from '../pixel/icons'
 
 const NAV: { to: string; label: string; icon: IconName; accent?: string }[] = [
@@ -12,9 +14,16 @@ const NAV: { to: string; label: string; icon: IconName; accent?: string }[] = [
 
 export function Shell() {
   const { pathname } = useLocation()
+  const { open } = useQuickAdd()
   return (
     <>
       <main className="shell">
+        {isDemo() && (
+          <div className="demo-banner" role="note">
+            <span>Sample data: nothing here is real.</span>
+            <button onClick={() => { localStorage.removeItem(DEMO_FLAG); location.replace(location.pathname) }}>Exit</button>
+          </div>
+        )}
         <div className="topbar">
           <Link
             to="/"
@@ -36,6 +45,7 @@ export function Shell() {
           <Outlet />
         </div>
       </main>
+      <button className="fab" aria-label="Add an entry" onClick={() => open()}>+</button>
       <nav className="bottom-nav" aria-label="Main">
         <ul>
           {NAV.map((n) => (

@@ -5,18 +5,6 @@ const AREAS: Record<
   string,
   { title: string; icon: IconName; accent: string; cls: string; phase: string; items: string[] }
 > = {
-  health: {
-    title: 'Health',
-    icon: 'health',
-    accent: 'var(--health)',
-    cls: 'health',
-    phase: 'Phase 1–2',
-    items: [
-      'Workouts, sleep quality, weight, drinks: a few taps each',
-      'Apple Health steps and sleep via Shortcuts',
-      'Fitbit Air through the Google Health API',
-    ],
-  },
   money: {
     title: 'Money',
     icon: 'money',
@@ -28,18 +16,6 @@ const AREAS: Record<
       'Savings goals as filling jars',
       'Net worth over time',
       'SoFi and Discover via a free sync, or file import',
-    ],
-  },
-  fun: {
-    title: 'Fun',
-    icon: 'fun',
-    accent: 'var(--fun)',
-    cls: 'fun',
-    phase: 'Phase 3',
-    items: [
-      'People you care about, and who you haven’t seen in a while',
-      'Experiences, trips and a want-to-try list',
-      'Hobby sessions and free evenings',
     ],
   },
   review: {

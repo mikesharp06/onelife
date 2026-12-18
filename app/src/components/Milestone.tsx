@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { Avatar } from './Avatar'
 
 /**
@@ -11,7 +12,8 @@ export function Milestone({ message, onDone }: { message: string; onDone: () => 
     return () => window.clearTimeout(t)
   }, [onDone])
 
-  return (
+  // Portal to <body> so page transitions can't trap it under the + button and nav.
+  return createPortal(
     <div className="milestone" role="status" onClick={onDone}>
       <div className="milestone-burst" aria-hidden="true">
         {Array.from({ length: 12 }, (_, i) => (
@@ -24,6 +26,7 @@ export function Milestone({ message, onDone }: { message: string; onDone: () => 
           {message}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

@@ -23,6 +23,10 @@ import {
 import { DEFAULT_GRACE_MINUTES, GRACE_META } from '../app/LockGate'
 import { useTheme, type ThemeChoice } from '../app/theme'
 import { useBackupAge } from '../app/backupReminder'
+import { DEMO_FLAG, isDemo } from '../db/schema'
+import { WEEK_START_META, type WeekStart } from '../domain/goals'
+import { HANDOFF_META } from './Log'
+import { Link } from 'react-router'
 
 declare const __APP_VERSION__: string
 declare const __BUILD_TIME__: string
@@ -272,6 +276,68 @@ function Appearance() {
   )
 }
 
+function Tracking() {
+  const weekStart = useLiveQuery(() => getMeta<WeekStart>(db, WEEK_START_META, 'monday'), [])
+  const handoff = useLiveQuery(() => getMeta(db, HANDOFF_META, false), [])
+  return (
+    <section className="card">
+      <h2>Tracking</h2>
+      <div className="spread">
+        <span>Weeks start on</span>
+        <div className="seg" role="group" aria-label="Week start">
+          {(['monday', 'sunday'] as WeekStart[]).map((w) => (
+            <button key={w} aria-pressed={weekStart === w} onClick={() => setMeta(db, WEEK_START_META, w)}>
+              {w === 'monday' ? 'Monday' : 'Sunday'}
+            </button>
+          ))}
+        </div>
+      </div>
+      <hr className="hr" />
+      <div className="spread">
+        <span>
+          Shortcut handoff
+          <span className="small soft" style={{ display: 'block' }}>Shows “Save from Shortcut” on Today</span>
+        </span>
+        <div className="seg" role="group" aria-label="Shortcut handoff">
+          <button aria-pressed={!handoff} onClick={() => setMeta(db, HANDOFF_META, false)}>Off</button>
+          <button aria-pressed={!!handoff} onClick={() => setMeta(db, HANDOFF_META, true)}>On</button>
+        </div>
+      </div>
+      <p className="small" style={{ marginTop: 'var(--space-3)', marginBottom: 0 }}>
+        <a href="https://github.com/mikesharp06/onelife/blob/main/docs/shortcuts.md" target="_blank" rel="noreferrer">How to set up Shortcuts</a>
+        {' · '}
+        <Link to="/goals">Goals</Link>
+      </p>
+    </section>
+  )
+}
+
+function SampleData() {
+  const demo = isDemo()
+  const enter = () => { localStorage.setItem(DEMO_FLAG, '1'); location.replace(location.pathname) }
+  const exit = () => { localStorage.removeItem(DEMO_FLAG); location.replace(location.pathname) }
+  const reset = async () => { await db.delete(); location.replace(location.pathname) }
+  return (
+    <section className="card halftone">
+      <h2>Sample data</h2>
+      <p className="soft small">
+        Explore OneLife with 120 days of made-up data. It lives in a separate space, so your real
+        entries are never touched.
+      </p>
+      <div className="btn-row">
+        {demo ? (
+          <>
+            <button className="btn primary" onClick={exit}>Back to my data</button>
+            <button className="btn quiet" onClick={reset}>Regenerate</button>
+          </>
+        ) : (
+          <button className="btn" onClick={enter}>Explore with sample data</button>
+        )}
+      </div>
+    </section>
+  )
+}
+
 function Storage() {
   const [s, setS] = useState<StorageStatus | null>(null)
   useEffect(() => {
@@ -310,9 +376,11 @@ export function Settings() {
     <div className="stack">
       <h1>Settings</h1>
       <Backup />
+      <Tracking />
       <Lock />
       <Appearance />
       <Storage />
+      <SampleData />
       <section className="small soft" style={{ textAlign: 'center' }}>
         <div className="pixel-label">OneLife {__APP_VERSION__}</div>
         Built {new Date(__BUILD_TIME__).toLocaleDateString('en-US', { dateStyle: 'medium' })} · your

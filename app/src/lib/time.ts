@@ -104,3 +104,24 @@ export function shortDay(day: LocalDay): string {
     timeZone: 'UTC',
   })
 }
+
+/** 'YYYY-MM-DDTHH:mm' in America/Chicago, for <input type="datetime-local">. */
+export function toLocalInput(iso: string, timeZone = HOME_TZ): string {
+  const p = parts(new Date(iso), timeZone)
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`
+}
+
+/** Inverse of toLocalInput. */
+export function fromLocalInput(v: string, timeZone = HOME_TZ): string {
+  const [day, hm] = v.split('T')
+  const [h, m] = hm.split(':').map(Number)
+  const start = localDayBounds(day, timeZone).start.getTime()
+  const guess = new Date(start + (h * 60 + m) * 60_000)
+  // Correct by the offset difference on DST-change days.
+  const drift = tzOffsetMinutes(new Date(start), timeZone) - tzOffsetMinutes(guess, timeZone)
+  return new Date(guess.getTime() + drift * 60_000).toISOString()
+}
+
+export function timeLabel(iso: string, timeZone = HOME_TZ): string {
+  return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone })
+}

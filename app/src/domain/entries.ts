@@ -40,11 +40,14 @@ async function addEvent(db: OneLifeDB, e: Omit<EventRow, 'id' | 'day' | 'created
 }
 
 // ---------- Check-in ----------
-export async function saveCheckIn(db: OneLifeDB, day: string, patch: Partial<Omit<CheckInRow, 'day'>>) {
-  const prev = await db.checkIn.get(day)
-  const row: CheckInRow = { ...prev, ...patch, day, updatedAt: nowIso() }
-  await db.checkIn.put(row)
-  return row
+export function saveCheckIn(db: OneLifeDB, day: string, patch: Partial<Omit<CheckInRow, 'day'>>) {
+  // A transaction serializes rapid taps so one field can't overwrite another.
+  return db.transaction('rw', db.checkIn, async () => {
+    const prev = await db.checkIn.get(day)
+    const row: CheckInRow = { ...prev, ...patch, day, updatedAt: nowIso() }
+    await db.checkIn.put(row)
+    return row
+  })
 }
 
 // ---------- Quick-adds ----------

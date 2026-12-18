@@ -40,3 +40,16 @@ Short ADR-style entries. Newest at the bottom. Each one records a change from `O
 
 ## 009 · Tooling
 `oxlint` (ships with the Vite template) instead of ESLint. Playwright runs Chromium at an iPhone 15 viewport so the virtual passkey authenticator works; real Safari is checked by hand on the phone.
+
+## 010 · Journal text is stored as plain text on the device (2026-12-17)
+**Decision:** Check-in journal text lives unencrypted in IndexedDB and is included in exports. Replaces spec §4's app-level encryption.
+**Why:** The spec's encryption assumed a server. On the phone, iOS device encryption and the Face ID lock cover it. A per-device key would make journals impossible to restore on a new phone.
+
+## 011 · No offline queue (2026-12-17)
+**Decision:** Every entry saves straight to on-device storage, so there's nothing to queue. An e2e test logs with the network off.
+
+## 012 · Weeks start Monday; Shortcut links plus clipboard handoff (2026-12-17)
+**Decision:** Goal weeks start Monday (Settings can switch to Sunday). Shortcuts use `#/log/...` links, applied once per `ref`. Because iOS may open Shortcut links in Safari (separate storage), a clipboard "handoff" path is built in as a fallback; see `docs/shortcuts.md`.
+
+## 013 · Sample data lives in a separate database (2026-12-17)
+**Decision:** Sample-data mode switches to the `onelife-demo` IndexedDB database (flag in localStorage), seeded by `app/src/dev/seed.ts`. Real data is never mixed with sample data.

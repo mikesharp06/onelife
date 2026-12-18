@@ -42,6 +42,11 @@ Single-user personal-life tracker for **Health, Finance (Money), and Fun**. Inst
 - **Time:** store UTC ISO strings; bucket "days" in `America/Chicago` with `app/src/lib/time.ts` (`toLocalDay`, `localDayBounds`). Never use the device's local time for day logic.
 - **Schema changes:** add a new `db.version(n)` block; never edit old ones. If the export shape changes, bump `EXPORT_FORMAT` and add a migration in `app/src/db/backup.ts`. Old backup files must always import.
 - **New stores** are added to `EXPORTED_STORES` unless they're device-specific (like `lock`, `snapshot`).
+- **All writes go through `app/src/domain/entries.ts`** (UI, Shortcut links and tests alike). Read-modify-write updates use a Dexie transaction.
+- **Metrics** are a code registry in `app/src/domain/metrics.ts`; goal math (periods, pace, history, celebrations) is in `app/src/domain/goals.ts`. Weeks start Monday unless the `settings.weekStart` meta says otherwise.
+- **Shortcut links** (`#/log/...`) are parsed in `app/src/domain/links.ts`; a `ref` makes them idempotent.
+- **Sample data** only ever goes into the separate `onelife-demo` database (`isDemo()`); generator in `app/src/dev/seed.ts`.
+- **Overlays** (milestone, sheets) render outside `.page`, which has a transform that would trap them under the nav.
 - **Idempotent ingest:** observations will be unique on (metric, source, source_ref); every importer must be safe to re-run.
 - **Secrets:** integration tokens go through `app/src/lib/secrets.ts` (non-extractable AES-GCM key) and are never exported.
 - **Face ID lock:** `app/src/lib/lock.ts`, a privacy screen, verified locally.
