@@ -81,6 +81,31 @@ it('imports Capital One posted dates, skips matching live rows, and distinguishe
   expect(january.transactions.find(({ txn }) => txn.description === 'Example PYMT')?.kind).toBe('transfer')
 })
 
+it('imports only cleared Citi transactions and ignores the member name', async () => {
+  const db = await freshDb()
+  await upsertAccounts(db, [{ ...card, institution: 'Citibank' }, { ...card, sourceRef: 'other-card' }])
+  await applyDelta(db, 'fixture', [{ ...txn('live', -25, { day: '2026-11-20' }), accountRef: 'card' }], [])
+  const csv = [
+    'Status,Date,Description,Debit,Credit,Member Name',
+    'Cleared,11/01/2026,Example grocery,30.00,,Example Member',
+    'Cleared,11/02/2026,ONLINE PAYMENT THANK YOU,,-100.00,Example Member',
+    'Cleared,11/03/2026,Example grocery credit,,-4.00,Example Member',
+    'Pending,11/4/2026,Example pending charge,5.00,,Example Member',
+    'Cleared,11/20/2026,Example live purchase,25.00,,Example Member',
+  ].join('\r\n')
+  const statement = await parseBankStatement(csv, 'Date range.CSV')
+  expect(statement).toMatchObject({ institution: 'Citi', skipped: 1 })
+  expect(statement.transactions[0]).toMatchObject({ day: '2026-11-01', amount: -30 })
+  expect(JSON.stringify(statement)).not.toContain('Example Member')
+  await expect(previewBankStatementImport(db, 'fixture:other-card', statement)).rejects.toThrow('Choose the linked account')
+  expect(await previewBankStatementImport(db, 'fixture:card', statement)).toMatchObject({ synced: 1, afterCutoff: 0 })
+  expect(await importBankStatement(db, 'fixture:card', statement)).toBe(3)
+  expect(await importBankStatement(db, 'fixture:card', statement)).toBe(0)
+  const today = '2026-12-18'
+  const november = monthlyMoney(await loadMoneyHistory(db, today), '2026-11-01', today)
+  expect(november.flows[0]).toMatchObject({ income: 0, purchases: 55, refunds: 4, spend: 51 })
+})
+
 it('totals posted spend after refunds and estimates savings without counting transfers or card payments', async () => {
   const db = await freshDb()
   await upsertAccounts(db, [checking, card, { ...checking, sourceRef: 'canada', currency: 'CAD' }])

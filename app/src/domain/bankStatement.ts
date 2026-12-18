@@ -3,7 +3,7 @@ import { sha256Hex } from '../lib/encoding'
 import { addDays } from '../lib/time'
 import type { TxnInput } from './bank'
 
-type Institution = 'SoFi' | 'Capital One'
+type Institution = 'SoFi' | 'Capital One' | 'Citi'
 type StatementTransaction = Omit<TxnInput, 'sourceRef'> & { kind: string }
 
 export interface BankStatement {
@@ -18,6 +18,7 @@ export function statementInstitution(account: AccountRow): Institution | undefin
   if (account.status !== 'active' || account.currency !== 'USD') return
   if (account.type === 'depository' && /\bsofi\b/i.test(account.institution) && /^(?:checking|savings)$/i.test(account.subtype ?? '')) return 'SoFi'
   if (account.type === 'credit' && /\bcapital\s*one\b/i.test(account.institution)) return 'Capital One'
+  if (account.type === 'credit' && /\bciti(?:bank)?\b/i.test(account.institution)) return 'Citi'
 }
 
 function readCsv(text: string) {
@@ -63,6 +64,10 @@ function validDate(day: string) {
 
 function validAmount(value: string) {
   return /^[+-]?\d+(?:\.\d{1,2})?$/.test(value) && Number.isSafeInteger(Math.round(Number(value) * 100))
+}
+
+export function isCardPaymentReceipt(description: string) {
+  return /\b(?:thank\s*you|autopay|payment received|(?:ach|online|mobile|auto(?:matic)?)\s+(?:payment|pmt|pymt|pymnt|pmnt))\b/i.test(description)
 }
 
 async function statementTransactions(rows: StatementTransaction[]) {
@@ -124,6 +129,28 @@ async function parseCapitalOne(records: string[][]): Promise<BankStatement> {
   return { institution: 'Capital One', last4: cards.values().next().value, transactions: await statementTransactions(rows), skipped: 0 }
 }
 
+async function parseCiti(records: string[][]): Promise<BankStatement> {
+  let skipped = 0
+  const rows = records.flatMap(([status, date, description, debit, credit], index): StatementTransaction[] => {
+    if (status && status.toLowerCase() !== 'cleared') {
+      skipped++
+      return []
+    }
+    const parts = date.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
+    const day = parts ? `${parts[3]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}` : ''
+    const value = debit || credit
+    if (!status || !validDate(day) || !description ||
+        (!!debit === !!credit) || !validAmount(value) || (debit ? Number(value) <= 0 : Number(value) >= 0)) {
+      throw new Error(`Check the data on CSV row ${index + 2}.`)
+    }
+    const payment = !!credit && isCardPaymentReceipt(description)
+    return [{ kind: debit ? 'debit' : 'credit', day, description, amount: -Number(value), status: 'posted',
+      category: payment ? 'loan payments' : 'general merchandise',
+      categoryDetail: payment ? 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT' : undefined }]
+  })
+  return { institution: 'Citi', transactions: await statementTransactions(rows), skipped }
+}
+
 export async function parseBankStatement(text: string, filename: string): Promise<BankStatement> {
   const [header = [], ...records] = readCsv(text.replace(/^\uFEFF/, ''))
   const names = header.map((value) => value.toLowerCase())
@@ -131,13 +158,15 @@ export async function parseBankStatement(text: string, filename: string): Promis
   const columns = (fields: string[]) => fields.map((field) => names.indexOf(field))
   const soFi = columns(['date', 'description', 'type', 'amount', 'current balance', 'status'])
   const capitalOne = columns(['posted date', 'card no.', 'description', 'category', 'debit', 'credit'])
+  const citi = columns(['status', 'date', 'description', 'debit', 'credit'])
   const index = records.findIndex((row) => row.length !== header.length)
   if (index !== -1) throw new Error(`Check the columns on CSV row ${index + 2}.`)
   if (!soFi.includes(-1)) return parseSoFi(records.map((row) => soFi.map((column) => row[column])), filename)
   if (names.includes('transaction date') && !capitalOne.includes(-1)) {
     return parseCapitalOne(records.map((row) => capitalOne.map((column) => row[column])))
   }
-  throw new Error('Choose a SoFi checking or savings export or a Capital One credit card export.')
+  if (names.includes('member name') && !citi.includes(-1)) return parseCiti(records.map((row) => citi.map((column) => row[column])))
+  throw new Error('Choose a SoFi, Capital One, or Citi CSV export.')
 }
 
 export function matchesBankStatement(account: AccountRow, statement: BankStatement) {

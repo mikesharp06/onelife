@@ -1,6 +1,6 @@
 import type { AccountRow, BalanceSnapshotRow, EventRow, MoneyTransactionKind, OneLifeDB, TxnRow } from '../db/schema'
 import { addDays, addMonths, diffDays, toLocalDay } from '../lib/time'
-import { matchStatementRows, statementInstitution } from './bankStatement'
+import { isCardPaymentReceipt, matchStatementRows, statementInstitution } from './bankStatement'
 
 const cents = (amount: number) => Math.round(amount * 100)
 const currencyCode = (value?: string) => value && /^[A-Z]{3}$/.test(value) ? value : 'XXX'
@@ -132,9 +132,8 @@ function autoKind(txn: TxnRow, account?: AccountRow): ReportingKind {
   const description = txn.description ?? ''
   const type = account && accountType(account.type, account.subtype)
   const creditMemo = /\b(?:credit\s+(?:card|crd)\b.*\b(?:payment|autopay|pmt)|(?:payment|autopay|pmt)\b.*\bcredit\s+(?:card|crd))\b/i
-  const cardReceipt = /\b(?:thank\s*you|autopay|payment received|(?:ach|online|mobile|auto(?:matic)?)\s+(?:payment|pmt|pymt|pymnt|pmnt))\b/i
   if (detail === 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT' || creditMemo.test(description) ||
-      (type === 'credit' && txn.amount > 0 && cardReceipt.test(description))) return 'transfer'
+      (type === 'credit' && txn.amount > 0 && isCardPaymentReceipt(description))) return 'transfer'
   const directDeposit = /\b(?:direct|dir)[\s.:-]*dep(?:osit)?\b/i.test(description)
   const nonPayrollDeposit = /\b(?:loan|tax refund|benefits?|social security|pension|reimbursement|cashback)\b/i.test(description) ||
     detail === 'TRANSFER_IN_CASH_ADVANCES_AND_LOANS' ||

@@ -45,7 +45,7 @@ export function BankStatementImport() {
       const parsed = await parseBankStatement(await file.text(), file.name)
       const matching = accounts.filter((account) => matchesBankStatement(account, parsed))
       setStatement(parsed)
-      if (matching.length === 1) setAccountId(matching[0].id)
+      if (matching.length === 1 && parsed.institution !== 'Citi') setAccountId(matching[0].id)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Couldn’t read this CSV.')
     } finally {
@@ -75,7 +75,7 @@ export function BankStatementImport() {
       <button className="btn" type="button" onClick={() => setOpen(true)}>Import bank CSV</button>
       {open && (
         <Sheet title="Import bank transactions" onClose={() => { if (!busy) close() }}>
-          <p className="small soft">Add older transactions from a SoFi or Capital One export. The file is processed on this device. Plaid continues to update recent activity and balances.</p>
+          <p className="small soft">Add older transactions from SoFi, Capital One, or Citi. The file is processed on this device. Plaid continues to update recent activity and balances.</p>
           <form className="stack" onSubmit={(event) => { event.preventDefault(); void save() }}>
             <label className="field">
               Bank CSV file
