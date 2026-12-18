@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore } from 'react'
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -6,9 +6,9 @@ import { db, isDemo, type AccountRow, type MoneyTransactionKind, type TxnRow } f
 import { BANK_PROXY_URL, bankConnections, isRealBankConnection, proxyConfigured,
   REAL_BANK_SOURCE, SOURCE, syncAll, usesRealBankProxy } from '../domain/plaid'
 import { getBankSession, subscribeBankSession } from '../lib/bankSession'
-import { accountType, formatMoney, moneyFlow, paycheckSource, REPORTING_LABELS, type monthlyMoney } from '../domain/money'
+import { accountType, formatMoney, moneyFlow, paycheckSource, REPORTING_LABELS, type currentNetWorth, type monthlyMoney } from '../domain/money'
 import { setTransactionReporting } from '../domain/bank'
-import { shortDay } from '../lib/time'
+import { shortDay, toLocalDay } from '../lib/time'
 import { useBankConnect } from './BankConnect'
 import { useToast } from './Toast'
 import { Sheet } from './Sheet'
@@ -43,7 +43,7 @@ function Balance({ a }: { a: AccountRow }) {
   )
 }
 
-export function AccountsCard() {
+export function AccountsCard({ worth }: { worth?: ReturnType<typeof currentNetWorth> }) {
   const toast = useToast()
   const { connect, busy } = useBankConnect()
   const [syncing, setSyncing] = useState(false)
@@ -87,6 +87,15 @@ export function AccountsCard() {
           <button className="btn quiet small" onClick={refresh} disabled={syncing}>{syncing ? 'Refreshing…' : 'Refresh'}</button>
         )}
       </div>
+      {!!worth?.totals.length && (
+        <dl className="account-net-worth">
+          <dt>Net worth</dt>
+          <dd className="money-values num">
+            {worth.totals.map(({ currency, value }) => <span key={currency}>{formatMoney(value, currency)}</span>)}
+          </dd>
+          {worth.asOf && <dd className="small soft">Latest tracked balances through {shortDay(toLocalDay(worth.asOf))}</dd>}
+        </dl>
+      )}
       {!isDemo() && (realAvailable
         ? <Link className="btn" to="/settings">{configured ? 'Manage bank sync in Settings' : 'Unlock bank sync in Settings'}</Link>
         : <p className="soft">Real-bank sync is paused. Saved balances are from the last refresh.</p>)}
@@ -129,9 +138,10 @@ export function AccountsCard() {
 
 type ReportedTransaction = ReturnType<typeof monthlyMoney>['transactions'][number]
 
-export function TransactionsCard({ txns, accountsById }: {
+export function TransactionsCard({ txns, accountsById, children }: {
   txns: ReportedTransaction[]
   accountsById: ReadonlyMap<string, AccountRow>
+  children?: ReactNode
 }) {
   const [editing, setEditing] = useState<ReportedTransaction | null>(null)
   const closeEditor = useCallback(() => setEditing(null), [])
@@ -144,6 +154,7 @@ export function TransactionsCard({ txns, accountsById }: {
   return (
     <section className="card" aria-label="Transactions">
       <h2>Transactions</h2>
+      {children}
       {groups.size === 0 && <p className="soft">No synced transactions this month.</p>}
       {[...groups].map(([day, rows]) => (
         <div className="transaction-day" key={day}>

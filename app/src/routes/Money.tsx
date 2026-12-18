@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ReactNode, type TouchEvent } from 'react'
+import { useMemo, useRef, type TouchEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useSearchParams } from 'react-router'
 import { db } from '../db/schema'
@@ -9,27 +9,25 @@ import { MoneyTrends } from '../components/MoneyTrends'
 import { PixelIcon } from '../components/PixelIcon'
 import { useQuickAdd } from '../components/QuickAdd'
 import { useDay } from '../app/useDay'
-import { addDays, addMonths, shortDay, toLocalDay } from '../lib/time'
+import { addDays, addMonths } from '../lib/time'
 import { formatMoney, loadMoneyHistory, moneyFlow, monthlyMoney, monthlyMoneyTrends,
   PAYCHECK_WINDOW_DAYS, selectedMoneyMonth } from '../domain/money'
 
-function SummaryTotal({ label, amounts, note, flow }: {
+function SummaryTotal({ label, amounts, outflow = false }: {
   label: string
   amounts: { currency: string; value: number }[]
-  note: ReactNode
-  flow?: 'spend' | 'savings'
+  outflow?: boolean
 }) {
   return (
-    <div className="money-total">
+    <div>
       <dt>{label}</dt>
       <dd className="money-values num">
         {amounts.length === 0 ? '—' : amounts.map(({ currency, value }) => (
-          <span key={currency} data-money-flow={flow ? moneyFlow(flow === 'spend' ? -value : value) : undefined}>
+          <span key={currency} data-money-flow={moneyFlow(outflow ? -value : value)}>
             {formatMoney(value, currency)}
           </span>
         ))}
       </dd>
-      <dd className="small soft">{note}</dd>
     </div>
   )
 }
@@ -85,10 +83,6 @@ export function Money() {
     if (Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.5) goToMonth(dx > 0 ? -1 : 1)
   }
 
-  const netWorthNote = money?.worth?.asOf
-    ? `Latest tracked balances through ${shortDay(toLocalDay(money.worth.asOf))}`
-    : 'Sync accounts to see balances here.'
-
   return (
     <div className="stack money-month" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
       onTouchCancel={() => { touchStart.current = null }}>
@@ -105,33 +99,17 @@ export function Money() {
 
       <section className="card money" aria-label="Monthly overview" aria-busy={!money}>
         {money && (
-          <dl className={`money-summary${current ? ' money-summary-current' : ''}`}>
-            {money.worth && <SummaryTotal label="Net worth" amounts={money.worth.totals} note={netWorthNote} />}
-            <SummaryTotal label="Monthly spend" amounts={money.flows.map(({ currency, spend }) => ({ currency, value: spend }))}
-              note="Posted purchases and bills, after refunds" flow="spend" />
-            <SummaryTotal label="Monthly savings" amounts={money.flows.map(({ currency, savings }) => ({ currency, value: savings }))}
-              note="Estimated · money in minus spending" flow="savings" />
+          <dl className="money-summary">
+            <SummaryTotal label="Income" amounts={money.flows.map(({ currency, income }) => ({ currency, value: income }))} />
+            <SummaryTotal label="Spend" amounts={money.flows.map(({ currency, spend }) => ({ currency, value: spend }))} outflow />
+            <SummaryTotal label="Savings" amounts={money.flows.map(({ currency, savings }) => ({ currency, value: savings }))} />
           </dl>
         )}
-        {money && (money.flows.length > 0 || money.reviewCount > 0) && (
-          <details className="money-summary-note">
-            <summary>How totals are calculated</summary>
-            {money.flows.map(({ currency, income, purchases, refunds }) => (
-              <dl className="money-breakdown" key={currency}>
-                <dt>Money in</dt><dd>{formatMoney(income, currency)}</dd>
-                <dt>Spending before refunds</dt><dd>{formatMoney(purchases, currency)}</dd>
-                <dt>Refunds</dt><dd>{formatMoney(refunds, currency)}</dd>
-              </dl>
-            ))}
-            <p className="small soft">Totals use posted activity and exclude matched account transfers and card payments. Unclassified bank deposits and withdrawals count by direction while marked for review. Paychecks, including likely paychecks identified from recurring deposits, count toward the following month when posted in the last {PAYCHECK_WINDOW_DAYS} days.</p>
-          </details>
-        )}
-        {!!money?.reviewCount && <p className="small soft">{money.reviewCount} {money.reviewCount === 1 ? 'transaction needs' : 'transactions need'} review. Tap a transaction to change how it counts.</p>}
       </section>
 
       <AreaGoals area="money" month={{ start, end: through, current }} />
 
-      {current && <AccountsCard />}
+      {current && <AccountsCard worth={money?.worth} />}
 
       {history && <MoneyTrends months={trends} firstDay={history.firstPostedDay} lastDay={history.lastPostedDay} today={today}
         onMonth={(month) => {
@@ -139,7 +117,23 @@ export function Money() {
           monthNav.current?.scrollIntoView({ block: 'start' })
         }} />}
 
-      {money && <TransactionsCard txns={money.transactions} accountsById={money.accountsById} />}
+      {money && (
+        <TransactionsCard txns={money.transactions} accountsById={money.accountsById}>
+          {(money.flows.length > 0 || money.reviewCount > 0) && (
+            <details className="money-summary-note">
+              <summary>How totals are calculated</summary>
+              {money.flows.map(({ currency, purchases, refunds }) => (
+                <dl className="money-breakdown" key={currency}>
+                  <dt>Spending before refunds</dt><dd>{formatMoney(purchases, currency)}</dd>
+                  <dt>Refunds</dt><dd>{formatMoney(refunds, currency)}</dd>
+                </dl>
+              ))}
+              <p className="small soft">Savings is estimated as income minus spending after refunds. Totals use posted activity and exclude matched account transfers and card payments. Unclassified bank deposits and withdrawals count by direction while marked for review. Paychecks, including likely paychecks identified from recurring deposits, count toward the following month when posted in the last {PAYCHECK_WINDOW_DAYS} days.</p>
+            </details>
+          )}
+          {!!money.reviewCount && <p className="small soft">{money.reviewCount} {money.reviewCount === 1 ? 'transaction needs' : 'transactions need'} review. Tap a transaction to change how it counts.</p>}
+        </TransactionsCard>
+      )}
 
       {money && (
         <section className="card" aria-label="Logged savings">

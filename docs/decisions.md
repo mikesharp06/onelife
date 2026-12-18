@@ -91,7 +91,7 @@ Current net worth uses the latest tracked assets less card and loan balances. Ba
 
 ## 019 · Current net worth and monthly reporting
 
-Money shows current balances and net worth only. Refreshes update the current balances without adding new historical snapshots. Previously recorded snapshots remain in local storage and encrypted backups.
+Money shows income, spend, and savings at the top of each month. Accounts shows current balances and net worth. Refreshes update the current balances without adding new historical snapshots. Previously recorded snapshots remain in local storage and encrypted backups.
 
 Monthly spend, estimated savings, trends, and bank goals use the same transaction reporting rules. Posted paychecks in the final seven calendar days normally belong to the following month. OneLife can identify likely payroll when deposits from the same payer in the same account repeat at comparable amounts near midmonth and month-end. The bank posting date stays on the transaction. OneLife excludes recognized card payments and pairs equal and opposite entries across accounts when the dates and bank memos support a match. Unclassified posted checking and savings deposits and withdrawals count provisionally as income and spending. Unclassified posted card credits reduce spending. Reporting corrections and optional paycheck payer rules for matching deposits in the same account are kept locally across syncs and encrypted backups.
 
