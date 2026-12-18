@@ -77,6 +77,7 @@ export function currentNetWorth(accounts: AccountRow[]) {
 
 export const PAYCHECK_WINDOW_DAYS = 7
 export const PAYCHECK_SOURCES_META = 'money.paycheckSources'
+export const STATEMENT_SOURCE = 'bank-statement'
 const TRANSFER_WINDOW_DAYS = 3
 const MAX_PAYCHECK_INTERVAL = 21
 const paymentMemo = /\b(?:payment|pmt|pymt|pymnt|pmnt|autopay|ach)\b/i
@@ -199,6 +200,24 @@ function withoutArchivedDuplicates(txns: TxnRow[], accounts: ReadonlyMap<string,
   })
 }
 
+function withoutStatementDuplicates(txns: TxnRow[], accounts: ReadonlyMap<string, AccountRow>) {
+  const key = (txn: TxnRow) => JSON.stringify([txn.accountId, txn.day, cents(txn.amount)])
+  const providerCounts = new Map<string, number>()
+  for (const txn of txns) {
+    if (txn.status !== 'posted' || txn.source !== accounts.get(txn.accountId)?.source) continue
+    const id = key(txn)
+    providerCounts.set(id, (providerCounts.get(id) ?? 0) + 1)
+  }
+  return txns.filter((txn) => {
+    if (txn.source !== STATEMENT_SOURCE) return true
+    const id = key(txn)
+    const count = providerCounts.get(id) ?? 0
+    if (!count) return true
+    providerCounts.set(id, count - 1)
+    return false
+  })
+}
+
 function mentionsAccount(txn: TxnRow, account: AccountRow) {
   const memo = ` ${txn.description.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `
   return [account.name, account.subtype].some((value) => {
@@ -241,7 +260,7 @@ function inferPaychecks(entries: BankEntry[]) {
 }
 
 function reportTransactions(txns: TxnRow[], accounts: ReadonlyMap<string, AccountRow>, paycheckSources: ReadonlySet<string>) {
-  const entries = withoutArchivedDuplicates(txns, accounts).map((txn): BankEntry => {
+  const entries = withoutStatementDuplicates(withoutArchivedDuplicates(txns, accounts), accounts).map((txn): BankEntry => {
     const account = accounts.get(txn.accountId)
     const type = account ? accountType(account.type, account.subtype) : undefined
     const source = type === 'depository' ? paycheckSource(txn) : undefined

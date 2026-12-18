@@ -1,6 +1,7 @@
 import type { AccountRow, OneLifeDB, TxnRow } from '../db/schema'
 import { newId, setMeta } from '../db/schema'
-import { getPaycheckSources, paycheckSource, PAYCHECK_SOURCES_META } from './money'
+import { getPaycheckSources, paycheckSource, PAYCHECK_SOURCES_META, STATEMENT_SOURCE } from './money'
+import { matchesSoFiStatement, type SoFiStatement } from './sofiStatement'
 
 /**
  * Bank data writes, shared by every source (Teller sync, file import). Provider adapters turn
@@ -13,6 +14,53 @@ export const accountId = (source: string, sourceRef: string) => `${source}:${sou
 
 export type AccountInput = Omit<AccountRow, 'id' | 'status' | 'createdAt'>
 export type TxnInput = Omit<TxnRow, 'id' | 'accountId' | 'source' | 'updatedAt' | 'budgetKind' | 'budgetMonth'>
+
+async function planSoFiImport(db: OneLifeDB, accountId: string, statement: SoFiStatement) {
+  const account = await db.account.get(accountId)
+  if (!account || !matchesSoFiStatement(account, statement)) throw new Error('Choose the linked SoFi account for this file.')
+  const current = await db.txn.where('accountId').equals(accountId).toArray()
+  const provider = current.filter((txn) => txn.source === account.source && txn.status === 'posted')
+  const syncedFrom = provider.map((txn) => txn.day).sort()[0]
+  const existing = new Set(current.filter((txn) => txn.source === STATEMENT_SOURCE).map((txn) => txn.sourceRef))
+  const syncCounts = new Map<string, number>()
+  const dateAndAmount = (txn: { day: string; amount: number }) => `${txn.day}:${Math.round(txn.amount * 100)}`
+  for (const txn of provider) {
+    const key = dateAndAmount(txn)
+    syncCounts.set(key, (syncCounts.get(key) ?? 0) + 1)
+  }
+  let repeated = 0
+  let synced = 0
+  let afterCutoff = 0
+  const toAdd = statement.transactions.flatMap((txn) => {
+    const sourceRef = `${accountId}:${txn.sourceRef}`
+    if (existing.has(sourceRef)) repeated++
+    else if (!syncedFrom || txn.day < syncedFrom) return [{ ...txn, sourceRef }]
+    else {
+      const key = dateAndAmount(txn)
+      const copies = syncCounts.get(key) ?? 0
+      if (copies) {
+        syncCounts.set(key, copies - 1)
+        synced++
+      } else afterCutoff++
+    }
+    return []
+  })
+  return { toAdd, repeated, synced, afterCutoff }
+}
+
+export function previewSoFiImport(db: OneLifeDB, accountId: string, statement: SoFiStatement) {
+  return db.transaction('r', [db.txn, db.account], () => planSoFiImport(db, accountId, statement))
+}
+
+export function importSoFiStatement(db: OneLifeDB, accountId: string, statement: SoFiStatement) {
+  return db.transaction('rw', [db.txn, db.account], async () => {
+    const { toAdd } = await planSoFiImport(db, accountId, statement)
+    const updatedAt = nowIso()
+    await db.txn.bulkAdd(toAdd.map((txn) => ({ ...txn, accountId, id: `${STATEMENT_SOURCE}:${txn.sourceRef}`,
+      source: STATEMENT_SOURCE, updatedAt })))
+    return toAdd.length
+  })
+}
 
 export async function setTransactionReporting(
   db: OneLifeDB,

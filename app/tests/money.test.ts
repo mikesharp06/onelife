@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest'
-import { applyDelta, applyTransactions, forgetEnrollment, setTransactionReporting, upsertAccounts, type AccountInput, type TxnInput } from '../src/domain/bank'
+import { applyDelta, applyTransactions, forgetEnrollment, importSoFiStatement, previewSoFiImport, setTransactionReporting, upsertAccounts, type AccountInput, type TxnInput } from '../src/domain/bank'
 import { accountSnapshot, loadMoneyHistory, moneyGoalDays, monthlyMoney, monthlyMoneyTrends, selectedMoneyMonth } from '../src/domain/money'
 import { applyImport, buildEncryptedExport, parseImport } from '../src/db/backup'
+import { parseSoFiStatement } from '../src/domain/sofiStatement'
 import { freshDb } from './helpers'
 
 const checking: AccountInput = {
@@ -16,6 +17,40 @@ const card: AccountInput = {
 function txn(id: string, amount: number, options: Partial<TxnInput> = {}): TxnInput {
   return { sourceRef: id, day: '2026-12-10', amount, description: 'Example transaction', status: 'posted', ...options }
 }
+
+it('merges SoFi history with a live account without changing its balances or double-counting a later backfill', async () => {
+  const db = await freshDb()
+  await upsertAccounts(db, [{ ...checking, institution: 'SoFi', subtype: 'checking', last4: '1111' },
+    { ...checking, sourceRef: 'savings', institution: 'SoFi', subtype: 'savings', last4: '2222' }])
+  await applyDelta(db, 'fixture', [{ ...txn('live', -75), accountRef: 'checking' }], [])
+  const csv = [
+    'Date,Description,Type,Amount,Current balance,Status',
+    '2026-11-15,"Example, ""Market""",DEBIT_CARD,-10.00,990,Posted',
+    '2026-11-15,"Example, ""Market""",DEBIT_CARD,-10.00,980,Posted',
+    '2026-11-20,Savings transfer,INTERNAL_TRANSFER,-250,730,Posted',
+    '2026-11-30,Interest,INTEREST,5.25,735.25,Posted',
+    '2026-12-10,Posted by Plaid,ACH,-75.00,660.25,Posted',
+    '2026-12-11,Unmatched in sync range,ACH,-10.00,650.25,Posted',
+    '2026-12-12,Pending,DEBIT_CARD,-10.00,640.25,Pending',
+  ].join('\r\n')
+  const statement = await parseSoFiStatement('\uFEFF' + csv, 'SoFi-Checking•1111-2026-12-18.csv')
+  expect(statement.skipped).toBe(1)
+  expect(statement.transactions[0].description).toBe('Example, "Market"')
+  await expect(previewSoFiImport(db, 'fixture:savings', statement)).rejects.toThrow('Choose the linked SoFi account')
+  const preview = await previewSoFiImport(db, 'fixture:checking', statement)
+  expect(preview).toMatchObject({ synced: 1, afterCutoff: 1, repeated: 0 })
+  expect(preview.toAdd).toHaveLength(4)
+  expect(await importSoFiStatement(db, 'fixture:checking', statement)).toBe(4)
+  expect(await importSoFiStatement(db, 'fixture:checking', statement)).toBe(0)
+  expect(await db.txn.count()).toBe(5)
+  expect(await db.account.get('fixture:checking')).toMatchObject({ ledger: 1200, available: 1100 })
+
+  await applyDelta(db, 'fixture', [{ ...txn('backfill', -10, { day: '2026-11-15' }), accountRef: 'checking' }], [])
+  const today = '2026-12-18'
+  const november = monthlyMoney(await loadMoneyHistory(db, today), '2026-11-01', today)
+  expect(november.flows[0]).toMatchObject({ income: 5.25, spend: 20, savings: -14.75 })
+  expect(await moneyGoalDays(db, '2026-11-01', '2026-11-30', 'spend')).toEqual(new Map([['2026-11-15', 20], ['2026-11-30', 0]]))
+})
 
 it('totals posted spend after refunds and estimates savings without counting transfers or card payments', async () => {
   const db = await freshDb()

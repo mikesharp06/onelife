@@ -144,7 +144,7 @@ test('live bank flow authorizes the owner and uses an opaque connection ID', asy
         ] : [], modified: [], removed: [], next_cursor: 'visible-cursor', has_more: false,
       }
       else if (path === '/bank/accounts') body = { accounts: [
-        { account_id: 'acct', name: 'Live fixture checking', type: 'depository',
+        { account_id: 'acct', name: 'Live fixture checking', type: 'depository', subtype: 'checking',
           balances: { available: 120, current: 120, iso_currency_code: 'USD' } },
       ] }
       else if (path === '/bank/remove') body = { removed: true }
@@ -154,7 +154,7 @@ test('live bank flow authorizes the owner and uses an opaque connection ID', asy
   })
   await page.route('https://cdn.plaid.com/**', (route) => route.fulfill({
     contentType: 'text/javascript',
-    body: `window.Plaid = { create: (o) => ({ open: () => setTimeout(() => o.onSuccess('public-production-fixture', { institution: { name: 'Live Fixture Bank' } }), 10), destroy: () => {} }) }`,
+    body: `window.Plaid = { create: (o) => ({ open: () => setTimeout(() => o.onSuccess('public-production-fixture', { institution: { name: 'SoFi' } }), 10), destroy: () => {} }) }`,
   }))
 
   await page.goto('/#/settings')
@@ -163,7 +163,7 @@ test('live bank flow authorizes the owner and uses an opaque connection ID', asy
   await banks.getByLabel('Owner key').fill('a'.repeat(64))
   await banks.getByRole('button', { name: 'Unlock bank sync' }).click()
   await banks.getByRole('button', { name: 'Connect a real bank' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Connected Live Fixture Bank' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Connected SoFi' })).toBeVisible()
   await page.goto('/#/money')
   const accounts = page.getByRole('region', { name: 'Accounts' })
   await expect(accounts.getByText('Live fixture checking')).toBeVisible()
@@ -171,9 +171,22 @@ test('live bank flow authorizes the owner and uses an opaque connection ID', asy
   const overview = page.getByRole('region', { name: 'Monthly overview' })
   await expect(overview.getByText('Income', { exact: true }).locator('+ dd')).toHaveText('$750.00')
   await page.goto('/#/settings')
+  await banks.getByRole('button', { name: 'Import SoFi CSV' }).click()
+  const importDialog = page.getByRole('dialog', { name: 'Import SoFi transactions' })
+  await importDialog.getByLabel('SoFi CSV file').setInputFiles({
+    name: 'SoFi-Checking.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Date,Description,Type,Amount,Current balance,Status\n2026-11-03,Example prior deposit,ACH,80.00,110.00,Posted\n2026-12-15,Example payroll,ACH,750.00,860.00,Posted'),
+  })
+  await expect(importDialog.getByText('1 transaction to add')).toBeVisible()
+  await expect(importDialog.getByText('1 already synced by Plaid')).toBeVisible()
+  await importDialog.getByRole('button', { name: 'Import transactions' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Imported 1 transaction.' })).toBeVisible()
+  await page.goto('/#/money?month=2026-11')
+  await expect(page.getByRole('region', { name: 'Transactions' }).getByText('Example prior deposit')).toBeVisible()
+  await page.goto('/#/settings')
   await banks.getByRole('button', { name: 'Disconnect' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Delete them' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Disconnected Live Fixture Bank' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Disconnected SoFi' })).toBeVisible()
   expect(payloads.filter((payload) => payload.connection_id === id)).toHaveLength(5)
   expect(payloads.every((payload) => !('access_token' in payload))).toBe(true)
 })
