@@ -27,6 +27,7 @@ import { DEMO_FLAG, isDemo } from '../db/schema'
 import { WEEK_START_META, type WeekStart } from '../domain/goals'
 import { HANDOFF_DEFAULT, HANDOFF_META } from './Log'
 import { Link } from 'react-router'
+import { Banks } from './SettingsBanks'
 
 declare const __APP_VERSION__: string
 declare const __BUILD_TIME__: string
@@ -296,7 +297,7 @@ function Tracking() {
       <div className="spread">
         <span>
           Shortcut handoff
-          <span className="small soft" style={{ display: 'block' }}>Shows “Save from Shortcut” on Today</span>
+          <span className="small soft" style={{ display: 'block' }}>Shows “Save from Shortcut” at the top of each page</span>
         </span>
         <div className="seg" role="group" aria-label="Shortcut handoff">
           <button aria-pressed={!handoff} onClick={() => setMeta(db, HANDOFF_META, false)}>Off</button>
@@ -378,6 +379,7 @@ export function Settings() {
     <div className="stack">
       <h1>Settings</h1>
       <Backup />
+      <Banks />
       <Tracking />
       <Lock />
       <Appearance />
@@ -386,7 +388,7 @@ export function Settings() {
       <section className="small soft" style={{ textAlign: 'center' }}>
         <div className="pixel-label">OneLife {__APP_VERSION__}</div>
         Built {new Date(__BUILD_TIME__).toLocaleDateString('en-US', { dateStyle: 'medium' })} · your
-        data never leaves this phone
+        data is stored only on this phone
       </section>
     </div>
   )

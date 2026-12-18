@@ -7,6 +7,8 @@ import { DEMO_FLAG, isDemo } from '../db/schema'
 import { HandoffButton } from '../routes/Log'
 import { REMIND_AFTER_DAYS, useBackupAge } from './backupReminder'
 import { Celebrations } from './Celebrations'
+import { db } from '../db/schema'
+import { syncAll } from '../domain/plaid'
 import type { IconName } from '../pixel/icons'
 
 const NAV: { to: string; label: string; icon: IconName; accent: string }[] = [
@@ -31,6 +33,10 @@ export function Shell() {
   useEffect(() => {
     if (onTab) localStorage.setItem(LAST_TAB, pathname)
   }, [onTab, pathname])
+  // Quietly refresh banks not synced in the last 6 hours, once per app open.
+  useEffect(() => {
+    syncAll(db, true).catch(() => {})
+  }, [])
 
   return (
     <>

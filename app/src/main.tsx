@@ -14,6 +14,7 @@ import { Home, Shell } from './app/Shell'
 import { LockGate } from './app/LockGate'
 import { UpdatePrompt } from './app/UpdatePrompt'
 import { Money } from './routes/Money'
+import { OAuthReturn } from './routes/OAuthReturn'
 import { Health } from './routes/Health'
 import { Fun } from './routes/Fun'
 import { Goals, GoalForm } from './routes/Goals'
@@ -63,6 +64,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="goals/:id" element={<GoalDetail />} />
             <Route path="goals/:id/edit" element={<GoalForm />} />
             <Route path="log/:kind" element={<Log />} />
+            <Route path="oauth" element={<OAuthReturn />} />
             <Route path="settings" element={<Settings />} />
             <Route path="design" element={<Design />} />
             <Route path="shortcut-test" element={<ShortcutTest />} />

@@ -32,7 +32,7 @@ Short ADR-style entries. Newest at the bottom. Each one records a change from `O
 **Decision:** Replace spec §8 "warm analog" with a calm paper/ink base plus 8-bit, anime and punk accents. Fraunces / Newsreader / Silkscreen (pixel font for labels only). One punk accent color, used sparingly. Handwritten font dropped; margin notes are italic serif.
 
 ## 007 · Integrations via a stateless free proxy (planned, Phase 2)
-**Decision (tentative):** Bank (Teller free dev tier) and Fitbit Air (Google Health API) through a Cloudflare Worker that stores nothing; tokens stay encrypted on the phone (`app/src/lib/secrets.ts`). Final call before Phase 2.
+**Decision (tentative):** Bank (Teller free dev tier) and Fitbit Air (Google Health API) through a Cloudflare Worker that stores nothing; tokens stay encrypted on the phone (`app/src/lib/secrets.ts`). Final call before Phase 2. (Banks: superseded by 015, Plaid.)
 
 ## 008 · Tokens never leave the device
 **Decision:** Integration tokens are encrypted with a non-extractable WebCrypto AES-GCM key kept in IndexedDB, and excluded from exports. Moving phones means reconnecting integrations once.
@@ -57,3 +57,15 @@ Short ADR-style entries. Newest at the bottom. Each one records a change from `O
 ## 014 · No check-in; three tabs; goals per area; saved-money entries (2026-12-17)
 **Decision:** The owner doesn't want a daily check-in, so mood, energy, stress and the journal are gone. Dexie `version(3)` deletes the `checkIn` store and backup format 3 drops it from older files (they still import). The bottom nav is **Health · Money · Fun**: Today and Review are removed, and `#/` opens the last tab used. Each area page starts with its goals and an "Add a goal" link scoped to that area. So Money goals work before bank sync, there's a **Saved money** quick-add (`saving` events with an `amount`, metric `money_saved`, link `log/saved?amount=`). The Note quick-add is retired; old notes stay editable. Milestone moments play from any page.
 **Why:** The owner asked for less: track three areas and set goals in each. Review (Phase 4 insights) will need a new home when that phase comes.
+
+## 015 · Banks via Plaid's free Trial and a stateless proxy; read-only (2026-12-17)
+**Decision:** SoFi and Discover connect through **Plaid's Trial plan** (free, 10 connections for the life of the team, approved for the owner's personal team). Teller, the original choice, withdrew its API in 2026.
+- A Cloudflare Worker (`worker/`) holds Plaid's `client_id` and secret and allows only five calls: Link token, exchange, `/accounts/get`, `/transactions/sync` and `/item/remove`.
+- The products are fixed to `transactions` in the Worker, so no money-movement product can be requested.
+- A random app key (set as a Worker secret, entered once on the phone and stored encrypted) keeps strangers from using the proxy and spending the 10 connections. CORS is limited to the site.
+- The Worker has no storage bindings, and logging is off.
+- Access tokens are stored encrypted on the phone (`lib/secrets.ts`) and are never exported.
+- Accounts and transactions live only on the phone and are included in backups (format 4).
+- Plaid Link's script loads from Plaid's CDN only when connecting. It is Plaid's sign-in window, not storage for user data.
+
+**Why:** It is the only free, maintained aggregator that covers large US banks. The owner requires read-only access. That is enforced by the products requested and by the Worker allowlist. For banks without OAuth, Plaid signs in the way the bank's app does, so the bank itself doesn't enforce read-only. File import remains the no-third-party fallback.

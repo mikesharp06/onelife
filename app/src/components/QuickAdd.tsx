@@ -186,7 +186,7 @@ function EntryForm({ type, initial, onDone }: { type: EventType; initial?: Event
             </div></div>
           <div className="field"><span className="pixel-label">For</span>
             <Chips label="Saved for" options={savingChips} value={subtype} onChange={setSubtype} allowNew /></div>
-          <p className="small soft" style={{ margin: 0 }}>Money you set aside on purpose. Bank syncing comes later.</p>
+          <p className="small soft" style={{ margin: 0 }}>Money you set aside on purpose.</p>
         </>
       )}
 

@@ -39,3 +39,6 @@ npm run e2e          # Playwright smoke tests at iPhone 15 size (first run: npx 
 npm run icons        # regenerate PNG icons from the pixel sprite
 ```
 To try it on your phone before deploying: `npm run build && npx vite preview --host`, then open the Mac's address. Passkeys and service workers need HTTPS, so full testing on the phone needs the deployed site.
+
+## Banks on a new phone
+Bank connections don't move with a backup: the access tokens are tied to the old phone and never exported. After restoring, go to **Settings → Banks**, enter the proxy address and app key (from your password manager), and tap **Reconnect** or **Connect a bank**. On the old phone, Disconnect first if you can, since each new connection uses one of Plaid's 10 Trial slots.

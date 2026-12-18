@@ -18,3 +18,9 @@ app/test-results/
 app/playwright-report/
 .DS_Store
 *.log
+
+# Cloudflare Worker local state and secrets
+.wrangler/
+.dev.vars*
+*.pem
+*.key

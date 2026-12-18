@@ -1,0 +1,16 @@
+# OneLife bank proxy. Stateless: no KV, D1, R2 or Durable Object bindings, ever.
+name = "onelife-bank"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# No request logs or traces are kept.
+[observability]
+enabled = false
+
+[vars]
+ALLOWED_ORIGIN = "https://mikesharp06.github.io"
+PLAID_ENV = "sandbox" # switch to "production" after the sandbox test
+
+# Secrets (set with `npx wrangler@4 secret put NAME`, never committed):
+#   PLAID_CLIENT_ID, PLAID_SECRET, APP_KEY

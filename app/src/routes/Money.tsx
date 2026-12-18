@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/schema'
 import { AreaGoals } from '../components/AreaGoals'
+import { AccountsCard, TransactionsCard } from '../components/BankCards'
 import { EntryList } from '../components/EntryList'
 import { Jar } from '../components/Jar'
 import { PixelIcon } from '../components/PixelIcon'
@@ -35,6 +36,8 @@ export function Money() {
 
       <AreaGoals area="money" />
 
+      <AccountsCard />
+
       <section className="card money" aria-label="Saved this month">
         <div className="spread"><h2>{monthName}</h2><span className="pixel-label">{usd(sum(year))} this year</span></div>
         {monthlyGoal ? (
@@ -45,18 +48,13 @@ export function Money() {
         <button className="btn" style={{ marginTop: 'var(--space-4)' }} onClick={() => open('saving')}>Log money saved</button>
       </section>
 
+      <TransactionsCard />
+
       <section className="card" aria-label="Recent savings">
         <h2>Recent savings</h2>
         <EntryList events={recent} showDay empty="Nothing yet. Log it whenever you move money to savings." />
       </section>
 
-      <section className="card">
-        <span className="sticker">Phase 2</span>
-        <p className="soft" style={{ margin: 0 }}>
-          Next up: SoFi and Discover through a free sync (or a file import), then budgets with a gentle
-          pace line and net worth over time.
-        </p>
-      </section>
     </div>
   )
 }

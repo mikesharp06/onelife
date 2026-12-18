@@ -7,7 +7,7 @@ import { ProgressRow } from './ProgressRow'
 
 const EMPTY: Record<Area, string> = {
   health: 'Pick something you’d like more (or less) of, like workouts or sleep. I’ll show how it’s going, kindly.',
-  money: 'Set a savings goal and log what you put aside. Bank syncing comes later.',
+  money: 'Set a savings goal and log what you put aside.',
   fun: 'Time with people, fun things, hobbies: pick one you want more of.',
 }
 

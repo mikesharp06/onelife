@@ -49,6 +49,7 @@ Single-user personal-life tracker for **Health, Finance (Money), and Fun**. Inst
 - **Overlays** (milestone, sheets) render outside `.page`, which has a transform that would trap them under the nav.
 - **Idempotent ingest:** observations will be unique on (metric, source, source_ref); every importer must be safe to re-run.
 - **Secrets:** integration tokens go through `app/src/lib/secrets.ts` (non-extractable AES-GCM key) and are never exported.
+- **Bank proxy:** `worker/` (Cloudflare Worker, no dependencies, tests run with `node --test worker/test/`). It is an allowlist: new Plaid calls need an ADR, and money-movement products are never allowed. Bank writes go through `app/src/domain/bank.ts`; the Plaid client is `app/src/domain/plaid.ts`.
 - **Face ID lock:** `app/src/lib/lock.ts`, a privacy screen, verified locally.
 - **Logging:** never `console.log` amounts, merchants, health values or journal text.
 - **Stats rigor (Phase 4):** at least 21 paired days, n + effect size + weak/moderate/strong label, Benjamini–Hochberg, unit tests on synthetic data.

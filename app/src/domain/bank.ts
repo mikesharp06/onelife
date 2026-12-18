@@ -66,6 +66,39 @@ export async function applyTransactions(
   })
 }
 
+/**
+ * Apply an incremental change set (Plaid's /transactions/sync): upsert what was added or
+ * modified and delete what the provider says was removed (including pending rows it replaced).
+ */
+export async function applyDelta(
+  db: OneLifeDB,
+  source: string,
+  upserts: (TxnInput & { accountRef: string })[],
+  removedRefs: string[],
+) {
+  return db.transaction('rw', db.txn, async () => {
+    let added = 0
+    for (const { accountRef, ...t } of upserts) {
+      const prev = await db.txn.where('[source+sourceRef]').equals([source, t.sourceRef]).first()
+      if (!prev) added++
+      await db.txn.put({
+        ...t,
+        amount: Math.round(t.amount * 100) / 100,
+        id: prev?.id ?? newId(),
+        accountId: accountId(source, accountRef),
+        source,
+        updatedAt: nowIso(),
+      })
+    }
+    const gone = await db.txn
+      .where('[source+sourceRef]')
+      .anyOf(removedRefs.map((r) => [source, r]))
+      .primaryKeys()
+    await db.txn.bulkDelete(gone)
+    return { added, changed: upserts.length - added, removed: gone.length }
+  })
+}
+
 /** After Disconnect: mark the login's accounts disconnected, optionally deleting their data. */
 export async function forgetEnrollment(db: OneLifeDB, enrollmentId: string, keepTransactions: boolean) {
   return db.transaction('rw', db.account, db.txn, async () => {

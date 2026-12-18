@@ -38,4 +38,7 @@ export async function decryptSecret(database: OneLifeDB, cipher: string): Promis
   return new TextDecoder().decode(pt)
 }
 
-export const SECRET_META_KEYS = new Set([KEY_META])
+/** The bank proxy's app key, encrypted like a token. */
+export const BANK_KEY_META = 'bank.keyCipher'
+
+export const SECRET_META_KEYS = new Set([KEY_META, BANK_KEY_META])
