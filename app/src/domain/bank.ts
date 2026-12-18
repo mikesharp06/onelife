@@ -1,7 +1,8 @@
-import type { AccountRow, OneLifeDB, TxnRow } from '../db/schema'
+import type { AccountRow, BalanceSnapshotRow, OneLifeDB, TxnRow } from '../db/schema'
 import { newId, setMeta } from '../db/schema'
 import { getPaycheckSources, paycheckSource, PAYCHECK_SOURCES_META, STATEMENT_SOURCE } from './money'
 import { matchesBankStatement, matchStatementRows, type BankStatement } from './bankStatement'
+import { isFidelityInvestment, type FidelityBalance } from './fidelityHistory'
 
 /**
  * Bank data writes, shared by every source (Teller sync, file import). Provider adapters turn
@@ -48,6 +49,35 @@ export function importBankStatement(db: OneLifeDB, accountId: string, statement:
     await db.txn.bulkAdd(toAdd.map((txn) => ({ ...txn, accountId, id: `${STATEMENT_SOURCE}:${txn.sourceRef}`,
       source: STATEMENT_SOURCE, updatedAt })))
     return toAdd.length
+  })
+}
+
+async function planFidelityHistory(db: OneLifeDB, balances: FidelityBalance[]) {
+  const accounts = await db.account.filter(isFidelityInvestment).toArray()
+  const rows = balances.map(({ day, last4, value }): BalanceSnapshotRow => {
+    const matching = accounts.filter((account) => account.last4 === last4)
+    if (matching.length !== 1) throw new Error(`OneLife couldn’t identify a single linked Fidelity investment account ending in ${last4}.`)
+    const account = matching[0]
+    return { id: `fidelity-statement:${account.id}:${day}`, accountId: account.id, day,
+      observedAt: `${day}T18:00:00.000Z`, currency: account.currency, value, source: 'fidelity-statement' }
+  })
+  const existing = await db.balanceSnapshot.bulkGet(rows.map((row) => row.id))
+  return {
+    toSave: rows.filter((row, index) => row.value !== existing[index]?.value),
+    months: new Set(rows.map((row) => row.day)).size,
+    accounts: new Set(rows.map((row) => row.accountId)).size,
+  }
+}
+
+export function previewFidelityHistory(db: OneLifeDB, balances: FidelityBalance[]) {
+  return db.transaction('r', [db.account, db.balanceSnapshot], () => planFidelityHistory(db, balances))
+}
+
+export function importFidelityHistory(db: OneLifeDB, balances: FidelityBalance[]) {
+  return db.transaction('rw', [db.account, db.balanceSnapshot], async () => {
+    const { toSave } = await planFidelityHistory(db, balances)
+    await db.balanceSnapshot.bulkPut(toSave)
+    return toSave.length
   })
 }
 

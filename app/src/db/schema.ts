@@ -139,6 +139,7 @@ export interface BalanceSnapshotRow {
   observedAt: string
   currency: string
   value: number
+  source?: 'fidelity-statement'
 }
 
 /** A bank transaction. `amount` is negative when money leaves you (purchases, payments out). */

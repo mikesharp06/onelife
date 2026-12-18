@@ -100,3 +100,7 @@ Trends use the locally synced history and show its date range. When an active ba
 ## 020 · Import older bank transactions
 
 SoFi checking and savings exports and Capital One and Citi credit card exports add posted transactions to the corresponding linked account through Settings → Banks → Import bank CSV. The app previews what it will add and leaves dates from the first Plaid transaction onward to the live feed. Capital One uses the posted date and matches a unique same-amount transaction posted one day later in Plaid after checking exact dates. Citi's export has no card number, so the user selects the linked Citi card. The importer ignores the member name. Card payments are transfers and merchant credits reduce spending. Re-importing a file skips records already saved. Later matching Plaid entries count once in reports. Files are read on-device. The import never updates balances or sync cursors.
+
+## 021 · Fidelity statement balances
+
+A prepared CSV can add month-end Fidelity investment balances from the portfolio summaries. The import matches each masked number to one linked Fidelity investment account and saves statement balances on the device. The Fidelity history shows the combined balances and account count from each statement. Statement balances are included in encrypted backups and kept apart from current balances, overall net worth, and transaction-based income and spending.

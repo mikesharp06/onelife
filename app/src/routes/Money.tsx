@@ -5,6 +5,7 @@ import { db } from '../db/schema'
 import { AreaGoals } from '../components/AreaGoals'
 import { AccountsCard, TransactionsCard } from '../components/BankCards'
 import { EntryList } from '../components/EntryList'
+import { FidelityBalanceHistory } from '../components/FidelityHistory'
 import { MoneyTrends } from '../components/MoneyTrends'
 import { PixelIcon } from '../components/PixelIcon'
 import { useQuickAdd } from '../components/QuickAdd'
@@ -114,6 +115,7 @@ export function Money() {
       <AreaGoals area="money" month={{ start, end: through, current }} />
 
       {current && <AccountsCard worth={money?.worth} />}
+      {current && <FidelityBalanceHistory />}
 
       {history && <MoneyTrends months={trends} firstDay={history.firstPostedDay} lastDay={history.lastPostedDay} today={today}
         onMonth={(month) => {

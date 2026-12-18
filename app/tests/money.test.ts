@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest'
-import { applyDelta, applyTransactions, forgetEnrollment, importBankStatement, previewBankStatementImport, setTransactionReporting, upsertAccounts, type AccountInput, type TxnInput } from '../src/domain/bank'
+import { applyDelta, applyTransactions, forgetEnrollment, importBankStatement, importFidelityHistory, previewBankStatementImport, previewFidelityHistory, setTransactionReporting, upsertAccounts, type AccountInput, type TxnInput } from '../src/domain/bank'
 import { accountSnapshot, loadMoneyHistory, moneyGoalDays, monthlyMoney, monthlyMoneyTrends, selectedMoneyMonth } from '../src/domain/money'
 import { applyImport, buildEncryptedExport, parseImport } from '../src/db/backup'
 import { parseBankStatement } from '../src/domain/bankStatement'
+import { fidelityStatementMonths, parseFidelityBalances } from '../src/domain/fidelityHistory'
 import { freshDb } from './helpers'
 
 const checking: AccountInput = {
@@ -104,6 +105,29 @@ it('imports only cleared Citi transactions and ignores the member name', async (
   const today = '2026-12-18'
   const november = monthlyMoney(await loadMoneyHistory(db, today), '2026-11-01', today)
   expect(november.flows[0]).toMatchObject({ income: 0, purchases: 55, refunds: 4, spend: 51 })
+})
+
+it('imports Fidelity month-end values without changing live balances or cash-flow totals', async () => {
+  const db = await freshDb()
+  await upsertAccounts(db, [
+    { ...checking, sourceRef: 'brokerage', institution: 'Fidelity', type: 'other', subtype: 'brokerage', last4: '1111', ledger: 1800 },
+    { ...checking, sourceRef: 'roth', institution: 'Fidelity', type: 'investment', subtype: 'roth', last4: '2222', ledger: 900 },
+  ])
+  const file = 'Fidelity month end,Account ending,Ending value\n2026-01-31,1111,1500.00\n2026-02-28,1111,1700.10\n2026-02-28,2222,825.15'
+  const balances = parseFidelityBalances(file)
+  expect(() => parseFidelityBalances(`${file}\n2026-02-28,2222,700.00`)).toThrow('Duplicate account and date')
+  expect(() => parseFidelityBalances(file.replace('2026-02-28', '2026-02-27'))).toThrow('Check the balance')
+  await expect(previewFidelityHistory(db, parseFidelityBalances(file.replace('1111', '3333')))).rejects.toThrow('ending in 3333')
+  expect(await previewFidelityHistory(db, balances)).toMatchObject({ months: 2, accounts: 2 })
+  expect(await importFidelityHistory(db, balances)).toBe(3)
+  expect(await importFidelityHistory(db, balances)).toBe(0)
+  expect(fidelityStatementMonths(await db.balanceSnapshot.toArray())).toEqual([
+    { day: '2026-02-28', value: 2525.25, accounts: 2 }, { day: '2026-01-31', value: 1500, accounts: 1 },
+  ])
+  const today = '2026-12-18'
+  const history = await loadMoneyHistory(db, today)
+  expect(monthlyMoney(history, '2026-12-01', today).worth?.totals).toEqual([{ currency: 'USD', value: 2700 }])
+  expect(monthlyMoney(history, '2026-02-01', today).flows).toEqual([])
 })
 
 it('totals posted spend after refunds and estimates savings without counting transfers or card payments', async () => {
