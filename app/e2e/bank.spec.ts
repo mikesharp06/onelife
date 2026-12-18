@@ -90,9 +90,12 @@ test('connect a bank (fake proxy and Plaid) and see balances and transactions', 
   await expect(txns.getByText('Corner Cafe')).toHaveCount(0)
   await expect(txns.getByText('Example Works')).toHaveCount(0)
   await expect(overview.locator('dt')).toHaveText(['Income', 'Spend', 'Savings'])
-  await expect(overview.locator('dd')).toHaveText(['$0.00', '$47.00', '-$47.00'])
+  await expect(overview.locator('dd')).toHaveText(['—', '$47.00', '—'])
+  await expect(overview.getByText(/Partial history/)).toBeVisible()
   await expect(accounts).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Money trends' }).getByText(/Synced transactions from Nov 22, 2026/)).toBeVisible()
+  const trends = page.getByRole('region', { name: 'Money trends' })
+  await expect(trends.getByText(/Synced transactions from Nov 22, 2026/)).toBeVisible()
+  await expect(trends.getByRole('button', { name: /Nov 2026/ })).toContainText('Partial history')
 
   await page.getByRole('link', { name: '+ Add a goal' }).click()
   await page.getByRole('button', { name: 'Spend no more than $1,000 a month' }).click()
@@ -100,6 +103,7 @@ test('connect a bank (fake proxy and Plaid) and see balances and transactions', 
   await expect(page.getByRole('region', { name: 'Goals' }).getByText('$47 of max $1,000')).toBeVisible()
   await monthNav.getByRole('button', { name: 'Next month' }).click()
   await expect(monthHeading).toBeVisible()
+  await expect(overview.getByText(/Partial history/)).toHaveCount(0)
   await page.screenshot({ path: 'test-results/screens/money-bank.png', fullPage: true })
 
   await page.goto('/#/settings')

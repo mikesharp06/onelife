@@ -22,11 +22,12 @@ export function MoneyTrends({ months, firstDay, lastDay, today, onMonth }: {
   const currency = currencies.includes(selectedCurrency) ? selectedCurrency : currencies[0]
   const values = months.flatMap((month) => {
     const flow = month.flows.find((item) => item.currency === currency)
-    return flow ? [{ month: month.month, spend: flow.spend, savings: flow.savings }] : []
+    if (!flow) return []
+    const partial = month.partialCurrencies.has(flow.currency)
+    return [{ month: month.month, spend: flow.spend, savings: partial ? undefined : flow.savings, partial }]
   })
-  const maximum = values.reduce((max, row) => Math.max(max, Math.abs(row.spend), Math.abs(row.savings)), 1)
+  const maximum = values.reduce((max, row) => Math.max(max, Math.abs(row.spend), Math.abs(row.savings ?? 0)), 1)
   const current = addMonths(today, 0)
-  const firstMonth = firstDay ? addMonths(firstDay, 0) : undefined
 
   return (
     <section className="card money" aria-label="Money trends">
@@ -55,23 +56,26 @@ export function MoneyTrends({ months, firstDay, lastDay, today, onMonth }: {
                   <button type="button" className="money-trend-month" onClick={() => onMonth(row.month)}>
                     <span className="spread">
                       <strong>{monthLabel}</strong>
-                      {row.month === current && <span className="entry-meta">Month to date</span>}
-                      {row.month === firstMonth && row.month !== current && firstDay !== firstMonth &&
-                        <span className="entry-meta">History begins {dateLabel(firstDay!)}</span>}
+                      {row.partial ? <span className="entry-meta">Partial history</span>
+                        : row.month === current && <span className="entry-meta">Month to date</span>}
                     </span>
                     <span className="money-trend-series">
-                      {(['spend', 'savings'] as const).map((metric) => (
-                        <span className="money-trend-value" key={metric}
-                          data-money-flow={metric === 'spend' ? (row.spend < 0 ? 'in' : 'out') : (row.savings < 0 ? 'out' : 'in')}>
-                          <span className="spread">
-                            <span>{metric === 'spend' ? 'Spend' : 'Savings'}</span>
-                            <span className="num">{formatMoney(row[metric], currency)}</span>
+                      {(['spend', 'savings'] as const).map((metric) => {
+                        const amount = row[metric]
+                        if (amount === undefined || (row.partial && amount === 0)) return null
+                        return (
+                          <span className="money-trend-value" key={metric}
+                            data-money-flow={metric === 'spend' ? (amount < 0 ? 'in' : 'out') : (amount < 0 ? 'out' : 'in')}>
+                            <span className="spread">
+                              <span>{metric === 'spend' ? 'Spend' : 'Savings'}</span>
+                              <span className="num">{formatMoney(amount, currency)}</span>
+                            </span>
+                            <span className="money-trend-track" aria-hidden="true">
+                              <span style={{ width: `${(Math.abs(amount) / maximum) * 100}%` }} />
+                            </span>
                           </span>
-                          <span className="money-trend-track" aria-hidden="true">
-                            <span style={{ width: `${(Math.abs(row[metric]) / maximum) * 100}%` }} />
-                          </span>
-                        </span>
-                      ))}
+                        )
+                      })}
                     </span>
                   </button>
                 </li>

@@ -46,6 +46,7 @@ export function Money() {
   const history = useLiveQuery(() => loadMoneyHistory(db, today), [today])
   const money = useMemo(() => history && monthlyMoney(history, start, today), [history, start, today])
   const trends = useMemo(() => history ? monthlyMoneyTrends(history, today) : [], [history, today])
+  const completeFlows = money?.flows.filter(({ currency }) => !money.partialCurrencies.has(currency)) ?? []
   const touchStart = useRef<{ x: number; y: number } | null>(null)
   const monthNav = useRef<HTMLElement>(null)
 
@@ -100,11 +101,14 @@ export function Money() {
       <section className="card money" aria-label="Monthly overview" aria-busy={!money}>
         {money && (
           <dl className="money-summary">
-            <SummaryTotal label="Income" amounts={money.flows.map(({ currency, income }) => ({ currency, value: income }))} />
-            <SummaryTotal label="Spend" amounts={money.flows.map(({ currency, spend }) => ({ currency, value: spend }))} outflow />
-            <SummaryTotal label="Savings" amounts={money.flows.map(({ currency, savings }) => ({ currency, value: savings }))} />
+            <SummaryTotal label="Income" amounts={money.flows.filter(({ currency, income }) => income !== 0 || !money.partialCurrencies.has(currency))
+              .map(({ currency, income }) => ({ currency, value: income }))} />
+            <SummaryTotal label="Spend" amounts={money.flows.filter(({ currency, spend }) => spend !== 0 || !money.partialCurrencies.has(currency))
+              .map(({ currency, spend }) => ({ currency, value: spend }))} outflow />
+            <SummaryTotal label="Savings" amounts={completeFlows.map(({ currency, savings }) => ({ currency, value: savings }))} />
           </dl>
         )}
+        {!!money?.partialCurrencies.size && <p className="small soft money-history-note">Partial history. Income and spend reflect synced transactions. Savings needs earlier records.</p>}
       </section>
 
       <AreaGoals area="money" month={{ start, end: through, current }} />

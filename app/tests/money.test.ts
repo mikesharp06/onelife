@@ -72,6 +72,37 @@ it('keeps month navigation within the present and rejects invalid month values',
   expect(selectedMoneyMonth('2026-13', '2026-12-17')).toBe('2026-12-01')
 })
 
+it('flags partial history even when one card has records for the whole month', async () => {
+  const db = await freshDb()
+  await upsertAccounts(db, [checking, card, { ...card, sourceRef: 'canada', currency: 'CAD' },
+    { ...checking, sourceRef: 'investment', type: 'investment' }])
+  await applyTransactions(db, 'fixture:card', 'fixture', [
+    txn('first-card-purchase', -30, { day: '2026-10-01' }),
+    txn('card-purchase', -60, { day: '2026-11-08' }),
+  ], '2026-10-01')
+  await applyTransactions(db, 'fixture:checking', 'fixture', [
+    txn('early-payroll', 700, { day: '2026-11-26', description: 'Example payroll' }),
+    txn('other-income', 10, { day: '2026-11-30', category: 'income' }),
+  ], '2026-10-01')
+  await applyTransactions(db, 'fixture:canada', 'fixture', [
+    txn('canada-purchase', -50, { day: '2026-10-01' }),
+  ], '2026-10-01')
+
+  const today = '2026-12-17'
+  const history = await loadMoneyHistory(db, today)
+  const october = monthlyMoney(history, '2026-10-01', today)
+  expect(october.partialCurrencies).toEqual(new Set(['USD']))
+  expect(october.flows).toMatchObject([{ currency: 'CAD', spend: 50 }, { currency: 'USD', spend: 30 }])
+  const november = monthlyMoney(history, '2026-11-01', today)
+  expect(november.partialCurrencies).toEqual(new Set(['USD']))
+  expect(november.flows[0]).toMatchObject({ income: 10, spend: 60 })
+  const december = monthlyMoney(history, '2026-12-01', today)
+  expect(december.partialCurrencies.size).toBe(0)
+  expect(december.flows[0]).toMatchObject({ income: 700, savings: 700 })
+  expect(monthlyMoneyTrends(history, today).map(({ partialCurrencies }) => [...partialCurrencies]))
+    .toEqual([[], ['USD'], ['USD']])
+})
+
 it('round-trips recorded balances through an encrypted backup', async () => {
   const db = await freshDb()
   await upsertAccounts(db, [checking, card])

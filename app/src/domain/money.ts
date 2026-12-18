@@ -329,6 +329,20 @@ function monthlyFlows(entries: BankEntry[]) {
   }))
 }
 
+function cashFlowHistoryStarts(accounts: ReadonlyMap<string, AccountRow>, posted: TxnRow[]) {
+  const starts = new Map<string, { currency: string; day: string }>()
+  for (const txn of posted) {
+    if (starts.has(txn.accountId)) continue
+    const account = accounts.get(txn.accountId)
+    if (account?.status !== 'active') continue
+    const type = accountType(account.type, account.subtype)
+    if (type === 'depository' || type === 'credit') {
+      starts.set(txn.accountId, { currency: currencyCode(account.currency), day: txn.day })
+    }
+  }
+  return [...starts.values()]
+}
+
 export async function loadMoneyHistory(db: OneLifeDB, today: string) {
   return db.transaction('r', [db.account, db.txn, db.event, db.meta], async () => {
     const [accounts, transactions, logged, paycheckSources] = await Promise.all([
@@ -346,11 +360,17 @@ export async function loadMoneyHistory(db: OneLifeDB, today: string) {
       worth: currentNetWorth(accounts),
       firstPostedDay: posted[0]?.day,
       lastPostedDay: posted.at(-1)?.day,
+      cashFlowHistoryStarts: cashFlowHistoryStarts(accountsById, posted),
     }
   })
 }
 
 type MoneyHistory = Awaited<ReturnType<typeof loadMoneyHistory>>
+
+function currenciesWithPartialHistory(history: MoneyHistory, start: string) {
+  // The first posted transaction is the earliest history we can verify for an account.
+  return new Set(history.cashFlowHistoryStarts.filter(({ day }) => day > start).map(({ currency }) => currency))
+}
 
 export function monthlyMoney(history: MoneyHistory, start: string, today: string) {
   const current = start === addMonths(today, 0)
@@ -371,6 +391,7 @@ export function monthlyMoney(history: MoneyHistory, start: string, today: string
     savingsLogged: logged.reduce((sum, row) => sum + cents(row.amount ?? 0), 0) / 100,
     worth: current ? history.worth : undefined,
     flows: monthlyFlows(entries),
+    partialCurrencies: currenciesWithPartialHistory(history, start),
     reviewCount: entries.filter((entry) => entry.kind === 'review').length,
   }
 }
@@ -387,6 +408,7 @@ export function monthlyMoneyTrends(history: MoneyHistory, today: string) {
   return [...byMonth].sort(([a], [b]) => b.localeCompare(a)).map(([month, entries]) => ({
     month,
     flows: monthlyFlows(entries),
+    partialCurrencies: currenciesWithPartialHistory(history, month),
   }))
 }
 
