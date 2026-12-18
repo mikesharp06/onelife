@@ -96,7 +96,7 @@ export interface AssertionInput {
 
 /** Verify a WebAuthn ES256 assertion: client data, user-verified flag, and signature. */
 export async function verifyAssertion(a: AssertionInput): Promise<boolean> {
-  let client: { type?: string; challenge?: string; origin?: string }
+  let client: { type?: string; challenge?: string; origin?: string; crossOrigin?: boolean }
   try {
     client = JSON.parse(new TextDecoder().decode(a.clientDataJSON))
   } catch {
@@ -104,8 +104,11 @@ export async function verifyAssertion(a: AssertionInput): Promise<boolean> {
   }
   if (client.type !== 'webauthn.get') return false
   if (client.challenge !== toB64url(a.expectedChallenge)) return false
-  if (client.origin !== a.expectedOrigin) return false
+  if (client.origin !== a.expectedOrigin || client.crossOrigin) return false
   if (a.authenticatorData.length < 37) return false
+  const rpId = new URL(a.expectedOrigin).hostname
+  const rpIdHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rpId)))
+  if (!rpIdHash.every((byte, index) => byte === a.authenticatorData[index])) return false
   const flags = a.authenticatorData[32]
   const userPresent = (flags & 0x01) !== 0
   const userVerified = (flags & 0x04) !== 0

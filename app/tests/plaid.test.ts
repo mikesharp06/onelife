@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import Dexie from 'dexie'
 import { buildExport } from '../src/db/backup'
+import { OneLifeDB } from '../src/db/schema'
 import { completeLink, disconnect, mapTxn, saveProxySettings, syncAll, syncConnection } from '../src/domain/plaid'
 import { freshDb } from './helpers'
 
-const KEY = 'test-app-key-0123456789'
+const KEY = 'a'.repeat(64)
 const acct = (id: string, type = 'depository') => ({ account_id: id, name: id === 'a1' ? 'Checking' : 'Card', mask: '1234', type, subtype: null, balances: { available: 100, current: 120, iso_currency_code: 'USD' } })
 const ptx = (id: string, amount: number, pending = false, account = 'a1') => ({ transaction_id: id, account_id: account, amount, date: '2026-12-16', name: `Item ${id}`, merchant_name: null, pending, personal_finance_category: { primary: 'FOOD_AND_DRINK' } })
 
@@ -12,7 +14,7 @@ function fakeProxy(pages: unknown[], opts: { failSync?: string } = {}) {
   const calls: { path: string; body: Record<string, unknown>; key: string | null }[] = []
   let page = 0
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-    const path = new URL(url).pathname
+    const path = new URL(url).pathname.replace(/^\/sandbox/, '')
     const body = JSON.parse(String(init.body))
     calls.push({ path, body, key: new Headers(init.headers).get('x-onelife-key') })
     const ok = (d: unknown) => new Response(JSON.stringify(d), { status: 200 })
@@ -21,7 +23,8 @@ function fakeProxy(pages: unknown[], opts: { failSync?: string } = {}) {
     if (path === '/remove') return ok({})
     if (path === '/sync') {
       if (opts.failSync) return new Response(JSON.stringify({ error: 'plaid', error_code: opts.failSync }), { status: 400 })
-      return ok(pages[Math.min(page++, pages.length - 1)])
+      const result = pages[Math.min(page++, pages.length - 1)] as { error_code?: string }
+      return result?.error_code ? Response.json(result, { status: 400 }) : ok(result)
     }
     return new Response('{}', { status: 404 })
   })
@@ -31,7 +34,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 async function setup() {
   const db = await freshDb()
-  await saveProxySettings(db, 'https://proxy.test/', KEY)
+  await saveProxySettings(db, KEY)
   return db
 }
 
@@ -57,7 +60,7 @@ describe('Plaid sync through the proxy', () => {
     expect(row).toMatchObject({ status: 'connected', cursor: 'c2', label: 'Test Bank' })
     expect(row!.tokenCipher).toBeTruthy()
     expect(row!.tokenCipher).not.toContain('access-sandbox')
-    expect(await db.account.get('plaid:a1')).toMatchObject({ institution: 'Test Bank', available: 100, enrollmentId: 'item1' })
+    expect(await db.account.get('plaid-sandbox:a1')).toMatchObject({ institution: 'Test Bank', available: 100, enrollmentId: 'item1' })
     expect(calls.find((c) => c.path === '/sync' && c.body.cursor === 'c1')).toBeTruthy()
   })
 
@@ -108,8 +111,48 @@ describe('Plaid sync through the proxy', () => {
     expect(await db.account.count()).toBe(0)
   })
 
-  it('refuses a non-https proxy address', async () => {
+  it('refuses a weak Sandbox key', async () => {
     const db = await freshDb()
-    await expect(saveProxySettings(db, 'http://proxy.test', KEY)).rejects.toThrow(/https/)
+    await expect(saveProxySettings(db, 'short')).rejects.toThrow(/64-character/)
+  })
+
+  it('clears legacy Plaid credentials and keeps downloaded account and transaction records', async () => {
+    const name = `legacy-${crypto.randomUUID()}`
+    const legacy = new Dexie(name)
+    legacy.version(4).stores({
+      meta: 'key',
+      integration: 'provider',
+      account: 'id, source, enrollmentId',
+      txn: 'id, accountId, day, status, &[source+sourceRef]',
+    })
+    await legacy.table('meta').add({ key: 'bank.proxyUrl', value: 'https://old.test' })
+    await legacy.table('meta').add({ key: 'bank.keyCipher', value: 'old-key' })
+    await legacy.table('integration').add({ provider: 'plaid:test', status: 'connected', tokenCipher: 'old-token' })
+    await legacy.table('account').add({ id: 'plaid:old', source: 'plaid', enrollmentId: 'test', status: 'active' })
+    await legacy.table('txn').add({ id: 'old-txn', accountId: 'plaid:old', source: 'plaid', sourceRef: 'test' })
+    legacy.close()
+
+    const db = new OneLifeDB(name)
+    expect(await db.integration.get('plaid:test')).toEqual({ provider: 'plaid:test', status: 'disconnected' })
+    expect(await db.meta.get('bank.keyCipher')).toBeUndefined()
+    expect(await db.meta.get('bank.proxyUrl')).toBeUndefined()
+    expect(await db.account.get('plaid:old')).toMatchObject({ status: 'disconnected' })
+    expect(await db.txn.get('old-txn')).toBeDefined()
+    await db.delete()
+  })
+
+  it('restarts a changing sync from the original cursor and commits only the completed pages', async () => {
+    const db = await setup()
+    const empty = { added: [], removed: [], modified: [] }
+    const calls = fakeProxy([
+      { ...empty, added: [ptx('stale', 5)], next_cursor: 'stale', has_more: true },
+      { error_code: 'TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION' },
+      { ...empty, added: [ptx('correct', 10)], next_cursor: 'correct', has_more: false },
+    ])
+    const id = await completeLink(db, 'public-sandbox-1')
+    expect(calls.filter((call) => call.path === '/sync').map((call) => call.body.cursor))
+      .toEqual([undefined, 'stale', undefined])
+    expect((await db.txn.toArray()).map((row) => row.sourceRef)).toEqual(['correct'])
+    expect(await db.integration.get(id)).toMatchObject({ cursor: 'correct' })
   })
 })

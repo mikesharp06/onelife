@@ -4,10 +4,10 @@ import {
   applyImport,
   BackupError,
   buildExport,
+  buildEncryptedExport,
   EXPORT_FORMAT,
   hasUndo,
   parseImport,
-  toCsv,
   undoImport,
 } from '../src/db/backup'
 import { encryptSecret } from '../src/lib/secrets'
@@ -155,9 +155,32 @@ describe('format migrations', () => {
   })
 })
 
-describe('csv', () => {
-  it('quotes commas, quotes and nested values', () => {
-    const csv = toCsv([{ a: 'x,y', b: 'say "hi"', c: { n: 1 } }, { a: 'plain' }])
-    expect(csv).toBe('a,b,c\n"x,y","say ""hi""","{""n"":1}"\nplain,,')
+describe('encrypted backups', () => {
+  const passphrase = 'Synthetic backup phrase only'
+
+  it('encrypts all exported data and rejects the wrong passphrase and edited ciphertext', async () => {
+    await seed(db)
+    const { file } = await buildEncryptedExport(db, passphrase, 'test')
+    const encoded = JSON.stringify(file)
+    expect(encoded).not.toContain('Synthetic Bank')
+    expect(encoded).not.toContain('counts')
+    await expect(parseImport(encoded, 'wrong passphrase')).rejects.toThrow(/unlock the backup/)
+    const preview = await parseImport(encoded, passphrase)
+    expect(preview.file.data.integration[0]).toMatchObject({ label: 'Synthetic Bank' })
+    const edited = (file.ciphertext.startsWith('A') ? 'B' : 'A') + file.ciphertext.slice(1)
+    await expect(parseImport(JSON.stringify({ ...file, ciphertext: edited }), passphrase)).rejects.toThrow(/unlock the backup/)
+  })
+
+  it('ignores an older backup’s proxy address and injected device credentials', async () => {
+    const { sha256Hex } = await import('../src/lib/encoding')
+    const file = await buildExport(db)
+    file.data.meta.push({ key: 'bank.proxyUrl', value: 'https://other.test' }, { key: 'bank.keyCipher', value: 'external' })
+    file.data.integration.push({ provider: 'plaid:test', status: 'connected', tokenCipher: 'external' })
+    file.checksum = await sha256Hex(JSON.stringify(file.data))
+    await setMeta(db, 'bank.keyCipher', 'local')
+    await applyImport(db, await parseImport(JSON.stringify(file)))
+    expect(await db.meta.get('bank.proxyUrl')).toBeUndefined()
+    expect(await db.meta.get('bank.keyCipher')).toMatchObject({ value: 'local' })
+    expect(await db.integration.get('plaid:test')).toEqual({ provider: 'plaid:test', status: 'disconnected' })
   })
 })

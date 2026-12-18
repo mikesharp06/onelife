@@ -100,9 +100,10 @@ export async function applyDelta(
 }
 
 /** After Disconnect: mark the login's accounts disconnected, optionally deleting their data. */
-export async function forgetEnrollment(db: OneLifeDB, enrollmentId: string, keepTransactions: boolean) {
+export async function forgetEnrollment(db: OneLifeDB, enrollmentId: string, keepTransactions: boolean, source?: string) {
   return db.transaction('rw', db.account, db.txn, async () => {
-    const accounts = await db.account.where('enrollmentId').equals(enrollmentId).toArray()
+    const accounts = await db.account.where('enrollmentId').equals(enrollmentId)
+      .filter((account) => !source || account.source === source).toArray()
     for (const a of accounts) {
       if (keepTransactions) await db.account.update(a.id, { status: 'disconnected' })
       else {

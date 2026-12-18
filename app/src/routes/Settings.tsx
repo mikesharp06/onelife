@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, EXPORTED_STORES, getMeta, setMeta } from '../db/schema'
+import { db, getMeta, setMeta } from '../db/schema'
 import {
   applyImport,
   backupFilename,
-  BackupError,
-  buildExport,
+  BackupPassphraseRequired,
+  buildEncryptedExport,
   hasUndo,
   parseImport,
-  toCsv,
+  recordExport,
   undoImport,
   type ImportPreview,
 } from '../db/backup'
+import { MIN_BACKUP_PASSPHRASE } from '../db/backupEncryption'
 import { lockSupported, removeLock, setUpLock, unlock } from '../lib/lock'
 import {
   formatBytes,
@@ -52,37 +53,34 @@ async function saveFile(name: string, text: string, type: string) {
 function Backup() {
   const [msg, setMsg] = useState<string | null>(null)
   const [preview, setPreview] = useState<ImportPreview | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const [lockedFile, setLockedFile] = useState<string | null>(null)
+  const [passphrase, setPassphrase] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [busy, setBusy] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const age = useBackupAge()
   const undoAvailable = useLiveQuery(() => hasUndo(db), [])
 
   const exportJson = async () => {
     setMsg(null)
-    const file = await buildExport(db, __APP_VERSION__)
+    setBusy(true)
     try {
+      const { file, exportedAt } = await buildEncryptedExport(db, passphrase, __APP_VERSION__)
       await saveFile(
-        backupFilename(file.exportedAt),
-        JSON.stringify(file, null, 2),
+        backupFilename(exportedAt),
+        JSON.stringify(file),
         'application/json',
       )
-      setMsg('Backup created. Keep it somewhere safe, like iCloud Drive.')
-    } catch {
-      setMsg('Export cancelled.')
-    }
-  }
-
-  const exportCsv = async () => {
-    const file = await buildExport(db, __APP_VERSION__)
-    for (const store of EXPORTED_STORES) {
-      try {
-        await saveFile(
-          `onelife-${store}-${file.exportedAt.slice(0, 10)}.csv`,
-          toCsv(file.data[store]),
-          'text/csv',
-        )
-      } catch {
-        return
-      }
+      await recordExport(db, exportedAt)
+      setMsg('Encrypted backup created.')
+      setExporting(false)
+      setPassphrase('')
+      setConfirmation('')
+    } catch (error) {
+      setMsg((error as Error).name === 'AbortError' ? 'Export cancelled.' : 'Couldn’t save the encrypted backup.')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -91,18 +89,48 @@ function Backup() {
     const f = e.target.files?.[0]
     e.target.value = ''
     if (!f) return
+    setBusy(true)
     try {
-      setPreview(await parseImport(await f.text()))
-    } catch (err) {
-      setMsg(err instanceof BackupError ? err.message : 'Could not read that file.')
+      const text = await f.text()
+      try {
+        setPreview(await parseImport(text))
+      } catch (error) {
+        if (!(error instanceof BackupPassphraseRequired)) throw error
+        setLockedFile(text)
+      }
+    } catch (error) {
+      setMsg(error instanceof Error ? error.message : 'Could not read that file.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const unlockFile = async (text: string) => {
+    setMsg(null)
+    setBusy(true)
+    try {
+      setPreview(await parseImport(text, passphrase))
+      setLockedFile(null)
+    } catch (error) {
+      setMsg(error instanceof Error ? error.message : 'Could not unlock that file.')
+    } finally {
+      setPassphrase('')
+      setBusy(false)
     }
   }
 
   const confirmImport = async () => {
     if (!preview) return
-    await applyImport(db, preview)
-    setPreview(null)
-    setMsg('Backup restored. You can undo this if it was the wrong file.')
+    setBusy(true)
+    try {
+      await applyImport(db, preview)
+      setPreview(null)
+      setMsg('Backup restored. You can undo this if it was the wrong file.')
+    } catch {
+      setMsg('Couldn’t restore the backup. Your data is unchanged.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const lastText = age?.lastExportAt
@@ -116,21 +144,49 @@ function Backup() {
       <span className="tape" aria-hidden="true" />
       <h2>Backup</h2>
       <p className="soft small">
-        Your data lives only on this phone. A backup file is the only copy anywhere, and how you
-        move to a new phone. Last backup: <strong>{lastText}</strong>.
+        Backups are encrypted with a passphrase you’ll need to restore them.
+        Last backup: <strong>{lastText}</strong>.
       </p>
       <div className="btn-row">
-        <button className="btn primary" onClick={exportJson}>
+        <button className="btn primary" disabled={busy || exporting || !!lockedFile || !!preview} onClick={() => { setMsg(null); setExporting(true) }}>
           Export backup
         </button>
-        <button className="btn" onClick={() => fileInput.current?.click()}>
+        <button className="btn" disabled={busy || exporting || !!lockedFile || !!preview} onClick={() => fileInput.current?.click()}>
           Import backup
-        </button>
-        <button className="btn quiet" onClick={exportCsv}>
-          Export CSV
         </button>
       </div>
       <input ref={fileInput} type="file" accept="application/json,.json" hidden onChange={onPick} />
+      {(exporting || lockedFile !== null) && (
+        <form className="card" aria-label={exporting ? 'Encrypt backup' : 'Unlock backup'} onSubmit={(event) => {
+          event.preventDefault()
+          if (exporting) void exportJson()
+          else if (lockedFile !== null) void unlockFile(lockedFile)
+        }}>
+          {exporting && <p className="small">Use at least {MIN_BACKUP_PASSPHRASE} characters and save the passphrase in your password manager.</p>}
+          <label className="field">
+            Backup passphrase
+            <input className="input wide" type="password" autoComplete={exporting ? 'new-password' : 'off'}
+              value={passphrase} onChange={(event) => setPassphrase(event.target.value)} disabled={busy} required />
+          </label>
+          {exporting && (
+            <label className="field">
+              Confirm backup passphrase
+              <input className="input wide" type="password" autoComplete="new-password"
+                value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={busy} required />
+            </label>
+          )}
+          <div className="btn-row">
+            <button className="btn primary" type="submit" disabled={busy || (exporting
+              ? passphrase.trim().length < MIN_BACKUP_PASSPHRASE || passphrase !== confirmation
+              : !passphrase)}>
+              {exporting ? 'Save encrypted backup' : 'Unlock backup'}
+            </button>
+            <button className="btn quiet" type="button" disabled={busy} onClick={() => {
+              setExporting(false); setLockedFile(null); setPassphrase(''); setConfirmation(''); setMsg(null)
+            }}>Cancel</button>
+          </div>
+        </form>
+      )}
       {preview && (
         <div
           className="card"
@@ -151,16 +207,16 @@ function Backup() {
             This replaces what's on this phone. A snapshot is kept so you can undo.
           </p>
           <div className="btn-row">
-            <button className="btn primary" onClick={confirmImport}>
+            <button className="btn primary" disabled={busy} onClick={confirmImport}>
               Replace with backup
             </button>
-            <button className="btn quiet" onClick={() => setPreview(null)}>
+            <button className="btn quiet" disabled={busy} onClick={() => setPreview(null)}>
               Cancel
             </button>
           </div>
         </div>
       )}
-      {undoAvailable && !preview && (
+      {undoAvailable && !preview && !exporting && !lockedFile && (
         <p className="small" style={{ marginTop: 'var(--space-3)' }}>
           <button
             className="btn quiet"

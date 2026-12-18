@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, getMeta } from '../db/schema'
-import { removeLock, unlock } from '../lib/lock'
+import { unlock } from '../lib/lock'
 import { Avatar } from '../components/Avatar'
 
 export const GRACE_META = 'lock.graceMinutes'
@@ -17,8 +17,6 @@ export function LockGate({ children }: { children: ReactNode }) {
   const [unlocked, setUnlocked] = useState<boolean | null>(null)
   if (unlocked === null && lockRow !== undefined) setUnlocked(lockRow === null)
   const [error, setError] = useState<string | null>(null)
-  const [trouble, setTrouble] = useState(false)
-  const [phrase, setPhrase] = useState('')
   const hiddenAt = useRef<number | null>(null)
 
   useEffect(() => {
@@ -58,37 +56,6 @@ export function LockGate({ children }: { children: ReactNode }) {
         <p className="small" role="alert">
           {error}
         </p>
-      )}
-      {!trouble ? (
-        <button className="btn quiet small" onClick={() => setTrouble(true)}>
-          Trouble unlocking?
-        </button>
-      ) : (
-        <div className="card" style={{ maxWidth: 360, textAlign: 'left' }}>
-          <p className="small">
-            If your passkey is gone (for example, it was deleted from Passwords), you can remove the
-            lock. Your data stays. Type <strong>remove lock</strong> to confirm.
-          </p>
-          <div className="row">
-            <input
-              className="input"
-              value={phrase}
-              onChange={(e) => setPhrase(e.target.value)}
-              aria-label="Type remove lock to confirm"
-              autoCapitalize="off"
-            />
-            <button
-              className="btn danger"
-              disabled={phrase.trim().toLowerCase() !== 'remove lock'}
-              onClick={async () => {
-                await removeLock(db)
-                setUnlocked(true)
-              }}
-            >
-              Remove
-            </button>
-          </div>
-        </div>
       )}
     </div>
   )

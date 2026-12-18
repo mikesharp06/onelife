@@ -1,4 +1,4 @@
-# OneLife bank proxy. Stateless: no KV, D1, R2 or Durable Object bindings, ever.
+# Default deployment only accepts Sandbox credentials.
 name = "onelife-bank"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
@@ -10,7 +10,32 @@ enabled = false
 
 [vars]
 ALLOWED_ORIGIN = "https://mikesharp06.github.io"
-PLAID_ENV = "production" # real banks (sandbox test passed 2026-12-17)
+PLAID_ENV = "sandbox"
+OAUTH_REDIRECT_URI = "https://mikesharp06.github.io/onelife/oauth.html"
 
 # Secrets (set with `npx wrangler@4 secret put NAME`, never committed):
 #   PLAID_CLIENT_ID, PLAID_SECRET, APP_KEY
+
+[env.production]
+name = "onelife-bank-live"
+workers_dev = true
+preview_urls = false
+
+[env.production.observability]
+enabled = false
+
+[env.production.vars]
+ALLOWED_ORIGIN = "https://mikesharp06.github.io"
+PLAID_ENV = "production"
+OAUTH_REDIRECT_URI = "https://mikesharp06.github.io/onelife/oauth.html"
+
+[[env.production.durable_objects.bindings]]
+name = "BANK_VAULT"
+class_name = "BankVault"
+
+[[env.production.migrations]]
+tag = "v1"
+new_sqlite_classes = ["BankVault"]
+
+# Production secrets: PLAID_CLIENT_ID, PLAID_SECRET, REAL_BANK_OWNER_KEY,
+# PLAID_TOKEN_ENCRYPTION_KEY and REAL_BANK_TRIAL_CONFIRMED.

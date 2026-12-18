@@ -1,8 +1,8 @@
 import { getMeta, setMeta, type OneLifeDB } from '../db/schema'
 import { fromB64url, toB64url } from './encoding'
 
-// Integration tokens are encrypted with a non-extractable AES-GCM key that lives only in this
-// browser's IndexedDB. The key can't be read out, so tokens can't leave the device in usable form.
+// Integration secrets are encrypted with a non-extractable AES-GCM key in this browser.
+// Scripts with access to this IndexedDB can still use the key to decrypt secrets.
 const KEY_META = 'secrets.key'
 
 async function getKey(database: OneLifeDB): Promise<CryptoKey> {
@@ -41,4 +41,4 @@ export async function decryptSecret(database: OneLifeDB, cipher: string): Promis
 /** The bank proxy's app key, encrypted like a token. */
 export const BANK_KEY_META = 'bank.keyCipher'
 
-export const SECRET_META_KEYS = new Set([KEY_META, BANK_KEY_META])
+export const DEVICE_META_KEYS = new Set([KEY_META, BANK_KEY_META, 'bank.proxyUrl'])

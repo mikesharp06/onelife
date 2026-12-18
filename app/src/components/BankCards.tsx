@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, type AccountRow, type TxnRow } from '../db/schema'
-import { accountsByInstitution, bankConnections, proxyConfigured, syncAll } from '../domain/plaid'
+import { db, isDemo, type AccountRow, type TxnRow } from '../db/schema'
+import { accountsByInstitution, BANK_PROXY_URL, bankConnections, proxyConfigured,
+  REAL_BANK_SOURCE, SOURCE, syncAll, usesRealBankProxy } from '../domain/plaid'
 import { shortDay } from '../lib/time'
 import { useBankConnect } from './BankConnect'
 import { useToast } from './Toast'
@@ -35,10 +36,11 @@ export function AccountsCard() {
   const { connect, busy } = useBankConnect()
   const [syncing, setSyncing] = useState(false)
   const configured = useLiveQuery(() => proxyConfigured(db), [])
-  const connections = useLiveQuery(() => bankConnections(db), []) ?? []
-  const accounts = useLiveQuery(() => db.account.where('source').equals('plaid').filter((a) => a.status === 'active').toArray(), []) ?? []
+  const connections = useLiveQuery(async () => (await bankConnections(db)).filter((row) => !!row.tokenCipher), []) ?? []
+  const accounts = useLiveQuery(() => db.account.where('source').anyOf('plaid', SOURCE, REAL_BANK_SOURCE).toArray(), []) ?? []
   if (configured === undefined) return null
 
+  const sandboxAvailable = isDemo() && !!BANK_PROXY_URL
   const lastSync = connections.map((c) => c.lastSyncAt).filter(Boolean).sort().at(-1)
   const refresh = async () => {
     setSyncing(true)
@@ -51,45 +53,40 @@ export function AccountsCard() {
     <section className="card money" aria-label="Accounts">
       <div className="spread" style={{ marginBottom: 'var(--space-3)' }}>
         <h2 style={{ margin: 0 }}>Accounts</h2>
-        {connections.length > 0 && (
+        {sandboxAvailable && configured && connections.length > 0 && (
           <button className="btn quiet small" onClick={refresh} disabled={syncing}>{syncing ? 'Refreshing…' : 'Refresh'}</button>
         )}
       </div>
-      {!configured ? (
-        <>
-          <p className="soft">Bring in balances and transactions from SoFi, Discover and others, read-only. It needs a one-time setup.</p>
-          <Link className="btn" to="/settings">Set up in Settings</Link>
-        </>
-      ) : (
-        <>
-          {connections.filter((c) => c.status === 'needs_reauth').map((c) => (
-            <div key={c.provider} className="spread" style={{ marginBottom: 'var(--space-3)' }}>
-              <span>{c.label} needs you to sign in again.</span>
-              <button className="btn small" onClick={() => connect(c.provider)} disabled={busy}>Reconnect</button>
-            </div>
-          ))}
-          {accounts.length === 0 ? (
-            <p className="soft">No accounts yet. Connect a bank to see balances here.</p>
-          ) : (
-            [...accountsByInstitution(accounts)].map(([inst, rows]) => (
-              <div key={inst} style={{ marginBottom: 'var(--space-3)' }}>
-                <span className="pixel-label">{inst}</span>
-                <ul className="entry-list">
-                  {rows.map((a) => (
-                    <li key={a.id} className="spread" style={{ minHeight: 44 }}>
-                      <span>{a.name}{a.last4 && <span className="entry-meta"> ••{a.last4}</span>}</span>
-                      <Balance a={a} />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))
-          )}
-          <div className="spread" style={{ marginTop: 'var(--space-3)' }}>
-            <button className="btn" onClick={() => connect()} disabled={busy}>{busy ? 'Opening…' : 'Connect a bank'}</button>
-            {connections.length > 0 && <span className="small soft">synced {since(lastSync)}</span>}
-          </div>
-        </>
+      {!isDemo() && (usesRealBankProxy(db)
+        ? <Link className="btn" to="/settings">Manage bank sync in Settings</Link>
+        : <p className="soft">Real-bank sync is paused. Saved balances are from the last refresh.</p>)}
+      {sandboxAvailable && !configured && <Link className="btn" to="/settings">Set up Sandbox in Settings</Link>}
+      {sandboxAvailable && configured && connections.filter((c) => c.status === 'needs_reauth').map((c) => (
+        <div key={c.provider} className="spread" style={{ marginBottom: 'var(--space-3)' }}>
+          <span>{c.label} needs you to sign in again.</span>
+          <button className="btn small" onClick={() => connect(c.provider)} disabled={busy}>Reconnect</button>
+        </div>
+      ))}
+      {[...accountsByInstitution(accounts)].map(([inst, rows]) => (
+        <div key={inst} style={{ marginBottom: 'var(--space-3)' }}>
+          <span className="pixel-label">{inst}</span>
+          <ul className="entry-list">
+            {rows.map((a) => (
+              <li key={a.id} className="spread" style={{ minHeight: 44 }}>
+                <span>{a.name}{a.last4 && <span className="entry-meta"> ••{a.last4}</span>}
+                  {a.status === 'disconnected' && <span className="entry-meta"> · disconnected</span>}
+                </span>
+                <Balance a={a} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {sandboxAvailable && configured && (
+        <div className="spread" style={{ marginTop: 'var(--space-3)' }}>
+          <button className="btn" onClick={() => connect()} disabled={busy}>{busy ? 'Opening…' : 'Connect a Sandbox bank'}</button>
+          {connections.length > 0 && <span className="small soft">synced {since(lastSync)}</span>}
+        </div>
       )}
     </section>
   )

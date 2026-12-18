@@ -18,13 +18,13 @@
 5. Settings → On this phone: "Installed as app: Yes" and "Protected storage: Yes".
 
 ## Back up
-Settings → **Export backup** → Save to Files → iCloud Drive. Do it at least monthly; the app reminds you after 30 days. The file contains no integration tokens.
+In Settings, choose **Export backup** and enter a passphrase. Save it in your password manager, then save the encrypted file to Files or iCloud Drive. The app reminds you after 30 days. The file excludes integration tokens and device-specific proxy settings. Existing JSON and CSV exports remain readable as plain files. Replace old backups with fresh encrypted copies.
 
 ## Move to a new phone / restore
 1. On the new phone, install as above.
-2. Settings → **Import backup** → pick the file → check the record count → **Replace with backup**.
+2. Choose **Import backup** in Settings, pick the file, and enter its passphrase when prompted. Check the record count and choose **Replace with backup**. Older JSON backups are still supported.
 3. Wrong file? **Undo last import** restores what was there.
-4. Reconnect any integrations (their tokens never leave the old phone).
+4. Store the backup passphrase separately. If you lose the device’s OneLife passkey, you can restore an encrypted backup in a fresh installation.
 
 ## Updates
 When a new version is deployed, the app shows "A new version of OneLife is ready". Tap **Update** when convenient. The build version is at the bottom of Settings.
@@ -40,5 +40,6 @@ npm run icons        # regenerate PNG icons from the pixel sprite
 ```
 To try it on your phone before deploying: `npm run build && npx vite preview --host`, then open the Mac's address. Passkeys and service workers need HTTPS, so full testing on the phone needs the deployed site.
 
-## Banks on a new phone
-Bank connections don't move with a backup: the access tokens are tied to the old phone and never exported. After restoring, go to **Settings → Banks**, enter the proxy address and app key (from your password manager), and tap **Reconnect** or **Connect a bank**. On the old phone, Disconnect first if you can, since each new connection uses one of Plaid's 10 Trial slots.
+## Existing bank connections
+
+Real-bank sync is disabled by default. The update keeps downloaded records and removes old Plaid credentials from local storage. Follow the [bank integration instructions](integrations.md#banks) to revoke older access through Plaid or the bank and to configure the separate live Worker after confirming the free plans. Deploy the updated default Worker as well as the web app so the old public proxy routes stop working.

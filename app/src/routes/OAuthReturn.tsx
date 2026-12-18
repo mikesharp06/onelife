@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { db } from '../db/schema'
-import { completeLink, completeRelink, LINK_TOKEN_KEY } from '../domain/plaid'
+import { db, isDemo } from '../db/schema'
+import { completeLink, completeRelink, LINK_TOKEN_KEY, usesRealBankProxy } from '../domain/plaid'
 import { openLink, redirectUri } from '../lib/plaidLink'
 import { useToast } from '../components/Toast'
 
@@ -15,15 +15,21 @@ export function OAuthReturn() {
   useEffect(() => {
     if (started.current) return
     started.current = true
-    const saved = localStorage.getItem(LINK_TOKEN_KEY)
-    if (!saved) {
+    const saved = sessionStorage.getItem(LINK_TOKEN_KEY)
+    sessionStorage.removeItem(LINK_TOKEN_KEY)
+    localStorage.removeItem(LINK_TOKEN_KEY) // Clear pre-Sandbox Link state after older redirects.
+    if ((!isDemo() && !usesRealBankProxy(db)) || !saved) {
+      history.replaceState(null, '', location.pathname + '#/oauth')
       setLost(true)
       return
     }
-    const { token, providerId } = JSON.parse(saved) as { token: string; providerId?: string }
-    openLink(token, redirectUri() + location.search)
-      .then(async (r) => {
-        localStorage.removeItem(LINK_TOKEN_KEY)
+    const callback = redirectUri() + location.search
+    history.replaceState(null, '', location.pathname + '#/oauth')
+    Promise.resolve().then(() => {
+      const { token, providerId } = JSON.parse(saved) as { token: string; providerId?: string }
+      return openLink(token, callback).then((result) => ({ result, providerId }))
+    })
+      .then(async ({ result: r, providerId }) => {
         if (r) {
           if (providerId) await completeRelink(db, providerId)
           else await completeLink(db, r.publicToken, r.metadata.institution?.name ?? undefined)
@@ -32,7 +38,6 @@ export function OAuthReturn() {
       })
       .catch((e) => toast({ message: e instanceof Error ? e.message : 'Connecting didn’t finish.' }))
       .finally(() => {
-        history.replaceState(null, '', location.pathname + '#/money') // drop the OAuth query
         navigate('/money', { replace: true })
       })
   }, [navigate, toast])

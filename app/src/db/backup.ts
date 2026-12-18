@@ -1,6 +1,7 @@
 import { EXPORTED_STORES, type ExportedStore, type OneLifeDB, setMeta } from './schema'
-import { SECRET_META_KEYS } from '../lib/secrets'
+import { DEVICE_META_KEYS } from '../lib/secrets'
 import { sha256Hex } from '../lib/encoding'
+import { decryptBackup, encryptBackup, type EncryptedBackup } from './backupEncryption'
 
 /**
  * Backup file format. This file is the user's only backup, so:
@@ -48,22 +49,32 @@ export class BackupError extends Error {}
 
 export const LAST_EXPORT_META = 'backup.lastExportAt'
 
+function stripDeviceSettings(data: ExportData): ExportData {
+  return {
+    ...data,
+    meta: data.meta.filter((row) => !DEVICE_META_KEYS.has(String(row.key))),
+    integration: data.integration.map(({ tokenCipher: _token, ...row }) =>
+      typeof row.provider === 'string' && /^plaid(?:-sandbox|-live)?:/.test(row.provider)
+        ? { ...row, status: 'disconnected' }
+        : row),
+  }
+}
+
 async function collect(database: OneLifeDB): Promise<ExportData> {
-  const out: Record<string, unknown[]> = {}
-  for (const store of EXPORTED_STORES) out[store] = await database.table(store).toArray()
-  out.meta = (out.meta as { key: string }[]).filter((r) => !SECRET_META_KEYS.has(r.key))
-  out.integration = (out.integration as { tokenCipher?: string }[]).map((row) => {
-    const { tokenCipher: _drop, ...rest } = row
-    return rest
+  const tables = EXPORTED_STORES.map((store) => database.table(store))
+  return database.transaction('r', tables, async () => {
+    const entries = await Promise.all(tables.map(async (table) => [table.name, await table.toArray()]))
+    return stripDeviceSettings(Object.fromEntries(entries) as ExportData)
   })
-  return out as ExportData
 }
 
 export async function buildExport(database: OneLifeDB, appVersion = 'dev'): Promise<ExportFile> {
   const exportedAt = new Date().toISOString()
-  // Record the export time first so the file itself carries it.
-  await setMeta(database, LAST_EXPORT_META, exportedAt)
   const data = await collect(database)
+  data.meta = [
+    ...data.meta.filter((row) => row.key !== LAST_EXPORT_META),
+    { key: LAST_EXPORT_META, value: exportedAt },
+  ]
   const counts = Object.fromEntries(EXPORTED_STORES.map((s) => [s, data[s].length]))
   return {
     app: 'onelife',
@@ -76,6 +87,15 @@ export async function buildExport(database: OneLifeDB, appVersion = 'dev'): Prom
   }
 }
 
+export async function buildEncryptedExport(database: OneLifeDB, passphrase: string, appVersion: string) {
+  const file = await buildExport(database, appVersion)
+  return { exportedAt: file.exportedAt, file: await encryptBackup(JSON.stringify(file), passphrase) }
+}
+
+export function recordExport(database: OneLifeDB, exportedAt: string) {
+  return setMeta(database, LAST_EXPORT_META, exportedAt)
+}
+
 export interface ImportPreview {
   file: ExportFile
   totalRecords: number
@@ -83,18 +103,25 @@ export interface ImportPreview {
 }
 
 /** Parse and validate a backup file without touching the database. */
-export async function parseImport(text: string): Promise<ImportPreview> {
+export async function parseImport(text: string, passphrase?: string): Promise<ImportPreview> {
   let raw: unknown
   try {
     raw = JSON.parse(text)
   } catch {
     throw new BackupError("This file isn't valid JSON, so it can't be a OneLife backup.")
   }
+  const encrypted = raw as Partial<EncryptedBackup> | null
+  if (encrypted?.app === 'onelife' && 'encrypted' in encrypted) {
+    if (passphrase === undefined) throw new BackupPassphraseRequired()
+    return parseImport(await decryptBackup(encrypted, passphrase))
+  }
   const f = raw as Partial<ExportFile>
-  if (!f || f.app !== 'onelife' || typeof f.format !== 'number' || !f.data) {
+  if (!f || f.app !== 'onelife' || typeof f.format !== 'number' || !Number.isInteger(f.format) ||
+      f.format < 1 || !f.data || typeof f.data !== 'object' || Array.isArray(f.data)) {
     throw new BackupError("This doesn't look like a OneLife backup file.")
   }
-  if (f.format > EXPORT_FORMAT) {
+  const format = f.format
+  if (format > EXPORT_FORMAT) {
     throw new BackupError('This backup came from a newer version of OneLife. Update the app first.')
   }
   if ((await sha256Hex(JSON.stringify(f.data))) !== f.checksum) {
@@ -103,28 +130,33 @@ export async function parseImport(text: string): Promise<ImportPreview> {
     )
   }
   let data = f.data as unknown as Record<string, unknown[]>
-  const migratedFrom = f.format < EXPORT_FORMAT ? f.format : undefined
-  for (let v = f.format; v < EXPORT_FORMAT; v++) {
+  const migratedFrom = format < EXPORT_FORMAT ? format : undefined
+  for (let v = format; v < EXPORT_FORMAT; v++) {
     const step = MIGRATIONS[v]
     if (!step) throw new BackupError(`No migration from backup format ${v}.`)
     data = step(data)
   }
   for (const store of EXPORTED_STORES) {
     if (!Array.isArray(data[store])) data[store] = []
+    if (data[store].some((row) => !row || typeof row !== 'object' || Array.isArray(row))) {
+      throw new BackupError('The backup contains an invalid record.')
+    }
   }
-  const file = { ...(f as ExportFile), format: EXPORT_FORMAT, data: data as ExportData }
+  const file = { ...(f as ExportFile), format: EXPORT_FORMAT, data: stripDeviceSettings(data as ExportData) }
   const totalRecords = EXPORTED_STORES.reduce((n, s) => n + file.data[s].length, 0)
   return { file, totalRecords, migratedFrom }
 }
 
+export class BackupPassphraseRequired extends BackupError {}
+
 async function replaceAll(database: OneLifeDB, data: ExportData) {
+  const portable = stripDeviceSettings(data)
   const tables = EXPORTED_STORES.map((s) => database.table(s))
   await database.transaction('rw', tables, async () => {
-    // Keep this device's encryption key; everything else is replaced.
-    const keep = (await database.meta.toArray()).filter((r) => SECRET_META_KEYS.has(r.key))
+    const keep = (await database.meta.toArray()).filter((r) => DEVICE_META_KEYS.has(r.key))
     for (const t of tables) await t.clear()
     for (const store of EXPORTED_STORES) {
-      const rows = (data[store] ?? []) as never[]
+      const rows = (portable[store] ?? []) as never[]
       await database.table(store).bulkPut(store === 'meta' ? [...rows, ...(keep as never[])] : rows)
     }
   })
@@ -132,13 +164,16 @@ async function replaceAll(database: OneLifeDB, data: ExportData) {
 
 /** Replace all exported data with the file's contents, keeping a snapshot for undo. */
 export async function applyImport(database: OneLifeDB, preview: ImportPreview) {
-  const snapshot = await collect(database)
-  await database.snapshot.put({
-    id: 'pre-import',
-    createdAt: new Date().toISOString(),
-    payload: JSON.stringify(snapshot),
+  const tables = EXPORTED_STORES.map((store) => database.table(store))
+  await database.transaction('rw', [...tables, database.snapshot], async () => {
+    const snapshot = await collect(database)
+    await database.snapshot.put({
+      id: 'pre-import',
+      createdAt: new Date().toISOString(),
+      payload: JSON.stringify(snapshot),
+    })
+    await replaceAll(database, preview.file.data)
   })
-  await replaceAll(database, preview.file.data)
 }
 
 export async function hasUndo(database: OneLifeDB) {
@@ -146,21 +181,13 @@ export async function hasUndo(database: OneLifeDB) {
 }
 
 export async function undoImport(database: OneLifeDB) {
-  const snap = await database.snapshot.get('pre-import')
-  if (!snap) throw new BackupError('There is no import to undo.')
-  await replaceAll(database, JSON.parse(snap.payload) as ExportData)
-  await database.snapshot.delete('pre-import')
-}
-
-/** One CSV per store, for spreadsheets. Nested values are written as JSON. */
-export function toCsv(rows: Record<string, unknown>[]): string {
-  const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))]
-  const cell = (v: unknown) => {
-    if (v === undefined || v === null) return ''
-    const s = typeof v === 'object' ? JSON.stringify(v) : String(v)
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-  }
-  return [cols.join(','), ...rows.map((r) => cols.map((c) => cell(r[c])).join(','))].join('\n')
+  const tables = EXPORTED_STORES.map((store) => database.table(store))
+  await database.transaction('rw', [...tables, database.snapshot], async () => {
+    const snap = await database.snapshot.get('pre-import')
+    if (!snap) throw new BackupError('There is no import to undo.')
+    await replaceAll(database, JSON.parse(snap.payload) as ExportData)
+    await database.snapshot.delete('pre-import')
+  })
 }
 
 export function backupFilename(exportedAt: string) {

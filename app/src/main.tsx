@@ -29,8 +29,10 @@ import { db, getMeta, isDemo, setMeta } from './db/schema'
 import { today } from './lib/time'
 import { FIRST_OPEN_META } from './app/backupReminder'
 import { requestPersistence } from './lib/storage'
+import { LINK_TOKEN_KEY } from './domain/plaid'
 
 applyTheme(getThemeChoice())
+localStorage.removeItem(LINK_TOKEN_KEY) // Pre-Sandbox builds placed Link state in persistent storage.
 
 // First-run bookkeeping and a request to protect storage from eviction.
 getMeta(db, FIRST_OPEN_META, null).then(

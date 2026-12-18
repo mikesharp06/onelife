@@ -69,3 +69,16 @@ Short ADR-style entries. Newest at the bottom. Each one records a change from `O
 - Plaid Link's script loads from Plaid's CDN only when connecting. It is Plaid's sign-in window, not storage for user data.
 
 **Why:** It is the only free, maintained aggregator that covers large US banks. The owner requires read-only access. That is enforced by the products requested and by the Worker allowlist. For banks without OAuth, Plaid signs in the way the bank's app does, so the bank itself doesn't enforce read-only. File import remains the no-third-party fallback.
+
+## 016 · Pause real-bank sync and encrypt backups
+
+The stateless Worker supports Plaid Sandbox only. Plaid’s production guidance requires keeping long-lived access tokens out of the browser. Version 5 of the local database removes existing Plaid tokens and proxy settings and marks the old accounts disconnected. Historical account and transaction rows stay available. Account authorizations can be revoked through Plaid or the institution.
+
+New backup files use AES-256-GCM and derive the key from a user passphrase with PBKDF2-HMAC-SHA256, a random salt, and 600,000 iterations. The backup payload keeps its existing format for migration. Older JSON backups can still be restored. Device credentials and proxy settings cannot be restored from a file. Plain CSV export has been removed.
+
+
+## 017 · Owner-authenticated Plaid sync on free plans
+
+The owner approved storing encrypted Plaid credentials in Cloudflare for real-bank sync, conditional on its remaining free. The dedicated production Worker uses a SQLite-backed Durable Object. Its storage holds only an opaque connection ID and an AES-256-GCM protected access token. An independent Worker secret encrypts the token. The owner key issues a signed session that expires after 30 minutes. OneLife keeps the session only in the current browser tab and downloads read-only account and transaction fields into IndexedDB.
+
+The regular Worker deployment remains Sandbox-only. The production Worker requires an explicit Trial confirmation secret, and the regular app build has no production Worker URL unless set at build time. Use Workers Free and Plaid Trial. Leave sync disabled if either condition is unavailable. This replaces the stateless proxy rule for production banking credentials only.

@@ -14,7 +14,7 @@ function rawToDer(raw: Uint8Array) {
   return new Uint8Array([0x30, body.length, ...body])
 }
 
-async function makeAssertion(opts: { flags?: number; origin?: string; type?: string } = {}) {
+async function makeAssertion(opts: { flags?: number; origin?: string; type?: string; rpId?: string } = {}) {
   const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
     'sign',
     'verify',
@@ -30,6 +30,8 @@ async function makeAssertion(opts: { flags?: number; origin?: string; type?: str
     }),
   )
   const authenticatorData = new Uint8Array(37)
+  const rpId = opts.rpId ?? new URL(origin).hostname
+  authenticatorData.set(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rpId))))
   authenticatorData[32] = opts.flags ?? 0x05 // UP + UV
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', clientDataJSON))
   const signed = new Uint8Array([...authenticatorData, ...hash])
@@ -60,6 +62,7 @@ describe('passkey lock verification', () => {
       false,
     )
     expect(await verifyAssertion(await makeAssertion({ type: 'webauthn.create' }))).toBe(false)
+    expect(await verifyAssertion(await makeAssertion({ rpId: 'another.example' }))).toBe(false)
   })
 
   it('rejects a replayed challenge', async () => {

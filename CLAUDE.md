@@ -7,7 +7,7 @@ Single-user personal-life tracker for **Health, Finance (Money), and Fun**. Inst
 ## Hard rules
 
 - **Everything free.** No paid services. If a feature needs one (Plaid production, Anthropic API, an app subscription), stop, flag the cost and offer the free alternative.
-- **Data lives only on the phone.** IndexedDB in the browser. No server stores user data. Any future proxy (e.g. a Cloudflare Worker for bank/Fitbit sync) must be stateless.
+- **Data lives only on the phone.** IndexedDB in the browser. No server stores user data. Proxies must be stateless, except the approved encrypted token store for Plaid production (decision 017).
 - **Public repo, so no personal data in it.** No real names, accounts, exports, bank files or samples. Tests use synthetic data. `scripts/check-no-personal-data.mjs` must pass.
 - **Personal infrastructure only.** Never use or reference the user's employer, work accounts or work calendar.
 - **The site address never changes.** Data and the passkey are tied to the origin.
@@ -49,7 +49,7 @@ Single-user personal-life tracker for **Health, Finance (Money), and Fun**. Inst
 - **Overlays** (milestone, sheets) render outside `.page`, which has a transform that would trap them under the nav.
 - **Idempotent ingest:** observations will be unique on (metric, source, source_ref); every importer must be safe to re-run.
 - **Secrets:** integration tokens go through `app/src/lib/secrets.ts` (non-extractable AES-GCM key) and are never exported.
-- **Bank proxy:** `worker/` (Cloudflare Worker, no dependencies, tests run with `node --test worker/test/*.test.ts`). It is an allowlist: new Plaid calls need an ADR, and money-movement products are never allowed. Bank writes go through `app/src/domain/bank.ts`; the Plaid client is `app/src/domain/plaid.ts`.
+- **Bank proxy:** `worker/` (Cloudflare Worker, no dependencies, tests run with `node --test worker/test/*.test.ts`). The default Worker uses Plaid Sandbox. A separate production environment uses encrypted Plaid tokens on Workers Free with the Plaid Trial (decision 017). New Plaid calls need an ADR, and money-movement products are never allowed. Bank writes go through `app/src/domain/bank.ts`; the Plaid client is `app/src/domain/plaid.ts`.
 - **Face ID lock:** `app/src/lib/lock.ts`, a privacy screen, verified locally.
 - **Logging:** never `console.log` amounts, merchants, health values or journal text.
 - **Stats rigor (Phase 4):** at least 21 paired days, n + effect size + weak/moderate/strong label, Benjamini–Hochberg, unit tests on synthetic data.

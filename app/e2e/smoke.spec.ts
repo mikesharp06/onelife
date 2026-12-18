@@ -45,20 +45,27 @@ test('style tile renders in paper and lamplight', async ({ page }) => {
 test('export a backup and import it back', async ({ page }) => {
   await page.goto('/#/settings')
   await expect(page.getByText('Last backup:')).toContainText('never')
+  const passphrase = 'Test backup passphrase only'
+  await page.getByRole('button', { name: 'Export backup' }).click()
+  await page.getByLabel('Backup passphrase', { exact: true }).fill(passphrase)
+  await page.getByLabel('Confirm backup passphrase').fill(passphrase)
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Export backup' }).click(),
+    page.getByRole('button', { name: 'Save encrypted backup' }).click(),
   ])
   expect(download.suggestedFilename()).toMatch(/^onelife-\d{4}-\d{2}-\d{2}\.onelife\.json$/)
   const text = await readFile((await download.path())!, 'utf8')
   const file = JSON.parse(text)
-  expect(file.app).toBe('onelife')
+  expect(file).toMatchObject({ app: 'onelife', encrypted: 1 })
+  expect(file.data).toBeUndefined()
   expect(text).not.toContain('tokenCipher')
   await expect(page.getByText('Last backup:')).toContainText('today')
 
   await page
     .locator('input[type=file]')
     .setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(text) })
+  await page.getByLabel('Backup passphrase', { exact: true }).fill(passphrase)
+  await page.getByRole('button', { name: 'Unlock backup' }).click()
   const dialog = page.getByRole('dialog', { name: 'Confirm import' })
   await expect(dialog).toContainText('records')
   await dialog.getByRole('button', { name: 'Replace with backup' }).click()
@@ -67,7 +74,7 @@ test('export a backup and import it back', async ({ page }) => {
   await expect(page.getByText('Import undone.')).toBeVisible()
 
   // A damaged file is refused and nothing changes.
-  const bad = { ...file, data: { ...file.data, meta: [] } }
+  const bad = { ...file, ciphertext: 'invalid' }
   await page
     .locator('input[type=file]')
     .setInputFiles({
@@ -75,7 +82,9 @@ test('export a backup and import it back', async ({ page }) => {
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(bad)),
     })
-  await expect(page.getByText(/damaged/)).toBeVisible()
+  await page.getByLabel('Backup passphrase', { exact: true }).fill(passphrase)
+  await page.getByRole('button', { name: 'Unlock backup' }).click()
+  await expect(page.getByText(/Couldn’t unlock the backup/)).toBeVisible()
 })
 
 test('works offline after the first load', async ({ page, context }) => {

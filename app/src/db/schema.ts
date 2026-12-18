@@ -185,6 +185,16 @@ export class OneLifeDB extends Dexie {
       account: 'id, source, enrollmentId',
       txn: 'id, accountId, day, status, &[source+sourceRef]',
     })
+    this.version(5).stores({}).upgrade(async (tx) => {
+      const integration = tx.table<IntegrationRow, string>('integration')
+      await integration.toCollection().filter((row) => row.provider.startsWith('plaid:')).modify((row) => {
+        delete row.tokenCipher
+        row.status = 'disconnected'
+      })
+      const accounts = tx.table<AccountRow, string>('account')
+      await accounts.where('source').equals('plaid').modify({ status: 'disconnected' })
+      await tx.table('meta').bulkDelete(['bank.proxyUrl', 'bank.keyCipher'])
+    })
   }
 }
 
