@@ -2,6 +2,7 @@
 name = "onelife-bank"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
+compatibility_flags = ["fetch_redirect_error"]
 workers_dev = true
 
 # No request logs or traces are kept.
