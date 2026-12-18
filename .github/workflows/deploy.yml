@@ -35,7 +35,7 @@ jobs:
       - run: npx tsc -b
       - run: npm test
       - name: Bank proxy tests
-        run: node --test ../worker/test/ && npx tsc -p ../worker/tsconfig.json
+        run: node --test ../worker/test/*.test.ts && npx tsc -p ../worker/tsconfig.json
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
       - uses: actions/upload-artifact@v7
