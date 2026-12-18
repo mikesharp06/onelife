@@ -120,9 +120,10 @@ export async function handle(req: Request, env: Env, fetcher: typeof fetch = fet
   })
   const data = (await res.json()) as Record<string, unknown>
   if (!res.ok) {
-    // Pass only Plaid's error codes back, never request details.
-    const { error_type, error_code, display_message } = data
-    return json(env, res.status, { error: 'plaid', error_type, error_code, display_message })
+    // Pass back Plaid's error fields only (no request details). error_message explains setup
+    // problems such as an unregistered redirect URI; it doesn't contain account data.
+    const { error_type, error_code, error_message, display_message } = data
+    return json(env, res.status, { error: 'plaid', error_type, error_code, error_message, display_message })
   }
   return json(env, 200, data)
 }

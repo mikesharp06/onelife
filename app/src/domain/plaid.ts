@@ -53,7 +53,10 @@ async function call<T>(db: OneLifeDB, path: string, body: Record<string, unknown
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
   if (!res.ok) {
     const code = String(data.error_code ?? data.error ?? res.status)
-    const msg = code === 'key' ? 'The app key doesn’t match the proxy.' : typeof data.display_message === 'string' ? data.display_message : undefined
+    const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+    const msg =
+      code === 'key' ? 'The app key doesn’t match the proxy.'
+      : (text(data.display_message) ?? (text(data.error_message) ? `${code}: ${text(data.error_message)}` : undefined))
     throw new BankError(code, msg)
   }
   return data as T

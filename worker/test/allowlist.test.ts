@@ -68,5 +68,5 @@ test('passes back only error codes when Plaid fails', async () => {
   const fetcher = (async () => new Response(JSON.stringify({ error_type: 'ITEM_ERROR', error_code: 'ITEM_LOGIN_REQUIRED', error_message: 'detail', display_message: null, request_id: 'r' }), { status: 400 })) as unknown as typeof fetch
   const res = await handle(post('/sync', { access_token: 'a' }), env, fetcher)
   assert.equal(res.status, 400)
-  assert.deepEqual(await res.json(), { error: 'plaid', error_type: 'ITEM_ERROR', error_code: 'ITEM_LOGIN_REQUIRED', display_message: null })
+  assert.deepEqual(await res.json(), { error: 'plaid', error_type: 'ITEM_ERROR', error_code: 'ITEM_LOGIN_REQUIRED', error_message: 'detail', display_message: null })
 })
