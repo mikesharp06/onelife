@@ -141,6 +141,62 @@ it('deduplicates an inter-account card payment and keeps a reporting correction 
   expect(monthlyMoney(history, '2026-12-01', today).flows[0]).toMatchObject({ income: 45, spend: 0, savings: 45 })
 })
 
+it('reconciles card payments and account transfers when the bank sends only broad categories', async () => {
+  const db = await freshDb()
+  await upsertAccounts(db, [checking, card, { ...checking, sourceRef: 'cash', name: 'Cash Reserve', subtype: 'cash management' }])
+  await applyTransactions(db, 'fixture:checking', 'fixture', [
+    txn('card-debit', -320, { day: '2026-12-10', category: 'loan payments', description: 'Example Card Online' }),
+    txn('cash-out', -250, { day: '2026-12-12', category: 'other', description: 'To Cash Reserve' }),
+    txn('bill', -95, { day: '2026-12-12', category: 'other', description: 'Example utility' }),
+    txn('installment', -25, { category: 'loan payments', description: 'Example financing' }),
+  ], '2026-12-01')
+  await applyTransactions(db, 'fixture:card', 'fixture', [
+    txn('card-credit', 320, { day: '2026-12-11', category: 'other', description: 'Example Mobile Pymt' }),
+    txn('card-credit-no-counterpart', 700, { category: 'transfer out', description: 'Payment THANKYOU' }),
+    txn('purchase', -100, { category: 'general merchandise' }),
+    txn('refund', 10, { category: 'general merchandise' }),
+  ], '2026-12-01')
+  await applyTransactions(db, 'fixture:cash', 'fixture', [
+    txn('cash-in', 250, { day: '2026-12-12', category: 'other', description: 'From Checking' }),
+    txn('unrelated-deposit', 95, { day: '2026-12-12', category: 'other', description: 'Example deposit' }),
+  ], '2026-12-01')
+
+  const today = '2026-12-17'
+  const month = monthlyMoney(await loadMoneyHistory(db, today), '2026-12-01', today)
+  expect(month.transactions.filter((entry) => entry.kind === 'transfer').map(({ txn }) => txn.sourceRef).sort())
+    .toEqual(['card-credit', 'card-credit-no-counterpart', 'card-debit', 'cash-in', 'cash-out'])
+  expect(month.flows[0]).toMatchObject({ income: 95, purchases: 220, refunds: 10, spend: 210, savings: -115 })
+})
+
+it('infers likely payroll from same-account deposits with a twice-monthly cadence', async () => {
+  const db = await freshDb()
+  await upsertAccounts(db, [checking, { ...checking, sourceRef: 'savings', name: 'Savings' }])
+  const deposit = { category: 'other', description: 'Example Industries' }
+  await applyDelta(db, 'fixture', [
+    { ...txn('early', 1100, { ...deposit, day: '2026-11-25' }), accountRef: 'checking' },
+    { ...txn('midmonth', 1200, { ...deposit, day: '2026-12-11' }), accountRef: 'checking' },
+    { ...txn('other-account', 1100, { ...deposit, day: '2026-11-26' }), accountRef: 'savings' },
+    { ...txn('small-bonus', 100, { ...deposit, day: '2026-12-26' }), accountRef: 'checking' },
+    { ...txn('early-transfer', 250, { ...deposit, day: '2026-11-26', description: 'Example Brokerage Transfer' }), accountRef: 'checking' },
+    { ...txn('late-transfer', 250, { ...deposit, day: '2026-12-11', description: 'Example Brokerage Transfer' }), accountRef: 'checking' },
+  ], [])
+  const today = '2026-12-29'
+  const history = await loadMoneyHistory(db, today)
+  const month = monthlyMoney(history, '2026-12-01', today)
+  expect(month.transactions.filter((entry) => entry.inferredPaycheck).map(({ txn, day }) => [txn.sourceRef, day]))
+    .toEqual([['midmonth', '2026-12-11'], ['early', '2026-12-01']])
+  expect(month.flows[0]).toMatchObject({ income: 2650, spend: 0, savings: 2650 })
+  expect(monthlyMoneyTrends(history, today)[0].flows).toEqual(month.flows)
+  expect(await moneyGoalDays(db, '2026-12-01', today, 'savings'))
+    .toEqual(new Map([['2026-12-01', 1100], ['2026-12-11', 1450], ['2026-12-26', 100]]))
+
+  const row = history.entries.find(({ txn }) => txn.sourceRef === 'early')!.txn
+  await setTransactionReporting(db, row.id, 'paycheck', 'posted')
+  const corrected = monthlyMoney(await loadMoneyHistory(db, today), '2026-11-01', today)
+  expect(corrected.transactions.find(({ txn }) => txn.sourceRef === 'early'))
+    .toMatchObject({ day: '2026-11-25', kind: 'paycheck', inferredPaycheck: false })
+})
+
 it('remembers a paycheck payer for posted deposits in the same account only', async () => {
   const db = await freshDb()
   await upsertAccounts(db, [checking, { ...checking, sourceRef: 'savings' }])

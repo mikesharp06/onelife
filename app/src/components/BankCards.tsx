@@ -158,7 +158,7 @@ export function TransactionsCard({ txns, accountsById }: {
                   <span className="transaction-copy">
                     <span className="transaction-name">{name}</span>
                     <span className="entry-meta">
-                      {account?.name ?? 'Account'} · {REPORTING_LABELS[kind]}
+                      {account?.name ?? 'Account'} · {entry.inferredPaycheck ? 'Likely paycheck' : REPORTING_LABELS[kind]}
                       {entry.day !== txn.day && (entry.displayDay === txn.day
                         ? ` · counts in ${shortDay(entry.day)}` : ` · posted ${shortDay(txn.day)}`)}
                     </span>

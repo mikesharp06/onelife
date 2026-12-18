@@ -75,9 +75,11 @@ export function currentNetWorth(accounts: AccountRow[]) {
   return { totals, asOf }
 }
 
-export const PAYCHECK_WINDOW_DAYS = 5
+export const PAYCHECK_WINDOW_DAYS = 7
 export const PAYCHECK_SOURCES_META = 'money.paycheckSources'
 const TRANSFER_WINDOW_DAYS = 3
+const MAX_PAYCHECK_INTERVAL = 21
+const paymentMemo = /\b(?:payment|pmt|pymt|pymnt|pmnt|autopay|ach)\b/i
 type ReportingKind = MoneyTransactionKind | 'review' | 'pending'
 
 export const REPORTING_LABELS: Record<ReportingKind, string> = {
@@ -97,6 +99,7 @@ interface BankEntry {
   currency: string
   accountType?: AccountRow['type']
   rememberedPaycheck: boolean
+  inferredPaycheck: boolean
 }
 
 export function paycheckSource(txn: TxnRow) {
@@ -127,7 +130,7 @@ function autoKind(txn: TxnRow, account?: AccountRow): ReportingKind {
   const description = txn.description ?? ''
   const type = account && accountType(account.type, account.subtype)
   const creditMemo = /\b(?:credit\s+(?:card|crd)\b.*\b(?:payment|autopay|pmt)|(?:payment|autopay|pmt)\b.*\bcredit\s+(?:card|crd))\b/i
-  const cardReceipt = /\b(?:thank you|autopay|payment received|(?:ach|online|mobile|auto(?:matic)?)\s+(?:payment|pmt))\b/i
+  const cardReceipt = /\b(?:thank\s*you|autopay|payment received|(?:ach|online|mobile|auto(?:matic)?)\s+(?:payment|pmt|pymt|pymnt|pmnt))\b/i
   if (detail === 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT' || creditMemo.test(description) ||
       (type === 'credit' && txn.amount > 0 && cardReceipt.test(description))) return 'transfer'
   const directDeposit = /\b(?:direct|dir)[\s.:-]*dep(?:osit)?\b/i.test(description)
@@ -196,26 +199,69 @@ function withoutArchivedDuplicates(txns: TxnRow[], accounts: ReadonlyMap<string,
   })
 }
 
+function mentionsAccount(txn: TxnRow, account: AccountRow) {
+  const memo = ` ${txn.description.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `
+  return [account.name, account.subtype].some((value) => {
+    const name = value?.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+    return !!name && name !== 'account' && memo.includes(` ${name} `)
+  })
+}
+
+function inferPaychecks(entries: BankEntry[]) {
+  const byPayer = new Map<string, BankEntry[]>()
+  for (const entry of entries) {
+    const { txn } = entry
+    if (entry.accountType !== 'depository' || !['review', 'paycheck'].includes(entry.kind)) continue
+    if (entry.kind === 'review' && (txn.merchant || txn.categoryDetail || (txn.category && txn.category !== 'other') ||
+        /\b(?:transfer|xfer|wire|checking|savings|brokerage|payment|refund|reversal|rebate|reimbursement|interest|dividend)\b/i.test(txn.description))) continue
+    const payer = paycheckSource(txn)
+    if (!payer) continue
+    const deposits = byPayer.get(payer)
+    if (deposits) deposits.push(entry)
+    else byPayer.set(payer, [entry])
+  }
+  for (const deposits of byPayer.values()) {
+    deposits.sort((a, b) => a.txn.day.localeCompare(b.txn.day))
+    for (let i = 1; i < deposits.length; i++) {
+      const earlier = deposits[i - 1]
+      const later = deposits[i]
+      const gap = diffDays(earlier.txn.day, later.txn.day)
+      const endOfMonth = (entry: BankEntry) => diffDays(entry.txn.day, addMonths(entry.txn.day, 1)) <= PAYCHECK_WINDOW_DAYS
+      const midMonth = (entry: BankEntry) => Number(entry.txn.day.slice(-2)) >= 9 && Number(entry.txn.day.slice(-2)) <= 19
+      const fitsSchedule = (endOfMonth(earlier) && midMonth(later)) || (midMonth(earlier) && endOfMonth(later))
+      const comparable = Math.min(earlier.txn.amount, later.txn.amount) >= Math.max(earlier.txn.amount, later.txn.amount) * 0.75
+      if (gap < 10 || gap > MAX_PAYCHECK_INTERVAL || !fitsSchedule || !comparable) continue
+      for (const entry of [earlier, later]) {
+        if (entry.kind !== 'review') continue
+        entry.kind = 'paycheck'
+        entry.inferredPaycheck = true
+      }
+    }
+  }
+}
+
 function reportTransactions(txns: TxnRow[], accounts: ReadonlyMap<string, AccountRow>, paycheckSources: ReadonlySet<string>) {
-  const entries = withoutArchivedDuplicates(txns, accounts).map((txn) => {
+  const entries = withoutArchivedDuplicates(txns, accounts).map((txn): BankEntry => {
     const account = accounts.get(txn.accountId)
     const type = account ? accountType(account.type, account.subtype) : undefined
     const source = type === 'depository' ? paycheckSource(txn) : undefined
     const rememberedPaycheck = !!source && paycheckSources.has(source)
     return {
       txn,
-      kind: txn.status === 'posted' ? txn.budgetKind ?? (rememberedPaycheck ? 'paycheck' : autoKind(txn, account)) : 'pending' as const,
+      day: txn.day,
+      kind: txn.status === 'posted' ? txn.budgetKind ?? (rememberedPaycheck ? 'paycheck' : autoKind(txn, account)) : 'pending',
       currency: currencyCode(account?.currency),
       accountType: type,
       rememberedPaycheck,
+      inferredPaycheck: false,
     }
   })
   // Pair obvious movements across linked accounts. An ambiguous match stays in review.
   const candidates = new Map<string, typeof entries>()
   for (const entry of entries) {
     const { txn, currency, kind } = entry
-    const paymentMemo = /\b(?:payment|pmt|autopay|ach)\b/i.test(txn.description)
-    const eligible = kind === 'transfer' || kind === 'review' || (kind === 'spend' && (!txn.category || paymentMemo))
+    const eligible = kind === 'transfer' || kind === 'review' || (kind === 'spend' &&
+      (!txn.category || ['other', 'loan payments'].includes(txn.category) || paymentMemo.test(txn.description)))
     if (!eligible || (txn.budgetKind && txn.budgetKind !== 'transfer') ||
         !Number.isFinite(txn.amount) || txn.amount === 0 || currency === 'XXX' ||
         !accounts.has(txn.accountId)) continue
@@ -224,12 +270,15 @@ function reportTransactions(txns: TxnRow[], accounts: ReadonlyMap<string, Accoun
     if (group) group.push(entry)
     else candidates.set(key, [entry])
   }
-  const hasTransferHint = (entry: typeof entries[number]) =>
+  const hasTransferHint = (entry: BankEntry) =>
     entry.kind === 'transfer' || /^transfer(?:[ _]|$)/i.test(entry.txn.category ?? '')
-  const nearOpposites = (entry: typeof entries[number]) => (candidates.get(`${entry.currency}:${-cents(entry.txn.amount)}`) ?? [])
+  const hasMatchingAccountMemos = (a: BankEntry, b: BankEntry) =>
+    a.accountType === 'depository' && b.accountType === 'depository' &&
+    mentionsAccount(a.txn, accounts.get(b.txn.accountId)!) && mentionsAccount(b.txn, accounts.get(a.txn.accountId)!)
+  const nearOpposites = (entry: BankEntry) => (candidates.get(`${entry.currency}:${-cents(entry.txn.amount)}`) ?? [])
     .filter((other) => other.txn.accountId !== entry.txn.accountId &&
-      (hasTransferHint(entry) || hasTransferHint(other)) &&
-      Math.abs(diffDays(entry.txn.day, other.txn.day)) <= TRANSFER_WINDOW_DAYS)
+      Math.abs(diffDays(entry.txn.day, other.txn.day)) <= TRANSFER_WINDOW_DAYS &&
+      (hasTransferHint(entry) || hasTransferHint(other) || hasMatchingAccountMemos(entry, other)))
   const pairs = new Set<string>()
   for (const group of candidates.values()) {
     for (const entry of group) {
@@ -237,10 +286,11 @@ function reportTransactions(txns: TxnRow[], accounts: ReadonlyMap<string, Accoun
       if (matches.length === 1 && nearOpposites(matches[0]).length === 1) pairs.add(entry.txn.id)
     }
   }
-  return entries.map((entry): BankEntry => {
-    const kind = pairs.has(entry.txn.id) ? 'transfer' : entry.kind
-    return { ...entry, kind, day: reportingDay(entry.txn, kind) }
-  })
+  for (const entry of entries) {
+    if (pairs.has(entry.txn.id)) entry.kind = 'transfer'
+  }
+  inferPaychecks(entries)
+  return entries.map((entry) => ({ ...entry, day: reportingDay(entry.txn, entry.kind) }))
 }
 
 function contribution(entry: BankEntry) {
@@ -345,8 +395,8 @@ export async function moneyGoalDays(db: OneLifeDB, from: string, to: string, met
   const days = new Map<string, number>()
   const [accounts, transactions, paycheckSources] = await Promise.all([
     db.account.toArray(),
-    db.txn.where('day').between(addDays(from, -PAYCHECK_WINDOW_DAYS - TRANSFER_WINDOW_DAYS),
-      addDays(to, TRANSFER_WINDOW_DAYS), true, true).toArray(),
+    db.txn.where('day').between(addDays(addMonths(from, -1), -MAX_PAYCHECK_INTERVAL - TRANSFER_WINDOW_DAYS),
+      addDays(to, MAX_PAYCHECK_INTERVAL + TRANSFER_WINDOW_DAYS), true, true).toArray(),
     getPaycheckSources(db),
   ])
   for (const entry of reportTransactions(transactions, accountMap(accounts), paycheckSources)) {
