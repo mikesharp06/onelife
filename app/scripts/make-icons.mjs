@@ -1,11 +1,20 @@
-// Renders the pixel avatar into PNG app icons with no dependencies (node zlib only).
-// Run: npm run icons   (Node 23+ strips the TypeScript types in sprites.ts natively)
+// Renders the OneLife prompt into PNG app icons with Node's built-in modules.
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
-import { FRAMES, pixels } from '../src/pixel/sprites.ts'
 
-const PAPER = [0xf4, 0xee, 0xe1]
-const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+const background = [0x0a, 0x0f, 0x14]
+const foreground = [0xa7, 0xf4, 0xc5]
+const prompt = [
+  '##.............',
+  '.###...........',
+  '...###.........',
+  '.....##........',
+  '...###.........',
+  '.###...........',
+  '##.............',
+  '........#######',
+  '........#######',
+]
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
   let c = n
@@ -28,17 +37,21 @@ const chunk = (type, data) => {
 
 function png(size, fraction) {
   const px = new Uint8Array(size * size * 3)
-  for (let i = 0; i < size * size; i++) px.set(PAPER, i * 3)
-  const cell = Math.floor((size * fraction) / 16)
-  const off = Math.floor((size - cell * 16) / 2)
-  for (const { x, y, color } of pixels(FRAMES.idle)) {
-    const rgb = hex(color)
-    for (let dy = 0; dy < cell; dy++)
-      for (let dx = 0; dx < cell; dx++) {
-        const X = off + x * cell + dx
-        const Y = off + y * cell + dy
-        px.set(rgb, (Y * size + X) * 3)
+  for (let i = 0; i < size * size; i++) px.set(background, i * 3)
+  const cell = Math.floor((size * fraction) / prompt[0].length)
+  const left = Math.floor((size - cell * prompt[0].length) / 2)
+  const top = Math.floor((size - cell * prompt.length) / 2)
+  for (const [y, row] of prompt.entries()) {
+    for (const [x, pixel] of Array.from(row).entries()) {
+      if (pixel !== '#') continue
+      for (let dy = 0; dy < cell; dy++) {
+        for (let dx = 0; dx < cell; dx++) {
+          const col = left + x * cell + dx
+          const line = top + y * cell + dy
+          px.set(foreground, (line * size + col) * 3)
+        }
       }
+    }
   }
   const raw = Buffer.alloc(size * (size * 3 + 1))
   for (let y = 0; y < size; y++) {
@@ -60,7 +73,7 @@ function png(size, fraction) {
 
 const dir = new URL('../public/icons/', import.meta.url)
 mkdirSync(dir, { recursive: true })
-// 0.62 keeps the character inside the maskable-icon safe zone.
+// 0.62 keeps the prompt inside the maskable-icon safe zone.
 for (const [name, size] of [
   ['apple-touch-icon', 180],
   ['icon-192', 192],

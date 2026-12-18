@@ -63,17 +63,21 @@ type CurrencyTotal = { currency: string; value: number }
 export function currentNetWorth(accounts: AccountRow[]) {
   const byCurrency = new Map<string, number>()
   let asOf = ''
+  let missing = 0
   for (const account of accounts) {
     if (account.status !== 'active') continue
     const value = accountValue(account)
-    if (value === undefined || !Number.isFinite(value)) continue
+    if (value === undefined || !Number.isFinite(value)) {
+      missing++
+      continue
+    }
     const currency = currencyCode(account.currency)
     byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + cents(value))
     if (account.balanceAt && account.balanceAt > asOf && Number.isFinite(Date.parse(account.balanceAt))) asOf = account.balanceAt
   }
   const totals: CurrencyTotal[] = [...byCurrency].sort(([a], [b]) => a.localeCompare(b))
     .map(([currency, value]) => ({ currency, value: value / 100 }))
-  return { totals, asOf }
+  return { totals, asOf, missing }
 }
 
 export const PAYCHECK_WINDOW_DAYS = 7
@@ -433,6 +437,30 @@ export function monthlyMoneyTrends(history: MoneyHistory, today: string) {
     flows: monthlyFlows(entries),
     partialCurrencies: currenciesWithPartialHistory(history, month),
   }))
+}
+
+export function yearlyMoney(history: MoneyHistory, year: string, today: string) {
+  const start = `${year}-01-01`
+  const through = today.startsWith(year) ? today : `${year}-12-31`
+  const inYear = (day: string) => day >= start && day <= through
+  const entries = history.entries.filter((entry) => inYear(entry.day))
+  const savingsByMonth = new Map<string, number>()
+  for (const row of history.logged) {
+    if (!inYear(row.day)) continue
+    const month = addMonths(row.day, 0)
+    savingsByMonth.set(month, (savingsByMonth.get(month) ?? 0) + cents(row.amount ?? 0))
+  }
+  const trends = new Map(monthlyMoneyTrends(history, today).map((row) => [row.month, row.flows]))
+  const months = Array.from({ length: Number(through.slice(5, 7)) }, (_, i) => {
+    const month = addMonths(start, i)
+    return { month, flows: trends.get(month) ?? [], savings: (savingsByMonth.get(month) ?? 0) / 100 }
+  })
+  return {
+    flows: monthlyFlows(entries),
+    savingsLogged: [...savingsByMonth.values()].reduce((sum, amount) => sum + amount, 0) / 100,
+    partialCurrencies: currenciesWithPartialHistory(history, start),
+    months,
+  }
 }
 
 /** Goals use the same reporting dates and categories as Money and only count USD. */

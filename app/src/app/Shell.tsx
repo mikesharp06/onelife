@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { NavLink, Outlet, Link, Navigate, useLocation } from 'react-router'
 import { PixelIcon } from '../components/PixelIcon'
-import { Avatar } from '../components/Avatar'
+import { CommandPrompt } from '../components/CommandPrompt'
 import { useQuickAdd } from '../components/QuickAdd'
 import { DEMO_FLAG, isDemo } from '../db/schema'
 import { HandoffButton } from '../routes/Log'
@@ -47,18 +47,19 @@ export function Shell() {
             <button onClick={() => { localStorage.removeItem(DEMO_FLAG); location.replace(location.pathname) }}>Exit</button>
           </div>
         )}
-        <div className="topbar">
-          <Link to="/" className="row pixel-label" style={{ textDecoration: 'none', color: 'var(--ink)', gap: 'var(--space-2)' }}>
-            <Avatar size={28} label="OneLife home" />
-            OneLife
+        <header className="topbar">
+          <Link to="/" className="console-brand" aria-label="OneLife home">
+            <span className="console-logo" aria-hidden="true">&gt;_</span>
+            <span>OneLife</span>
           </Link>
-          <div className="row" style={{ gap: 'var(--space-3)' }}>
+          <CommandPrompt />
+          <div className="console-actions">
             <HandoffButton compact />
-            <Link to="/settings" aria-label="Settings" style={{ color: 'var(--ink-soft)', padding: 8, margin: -8 }}>
-              <PixelIcon name="gear" size={22} />
+            <Link to="/settings" className="console-settings" aria-label="Settings">
+              <PixelIcon name="gear" size={20} />
             </Link>
           </div>
-        </div>
+        </header>
         {onTab && backup && backup.days >= REMIND_AFTER_DAYS && (
           <div className="card" style={{ marginBottom: 'var(--space-4)' }}>
             <p style={{ marginBottom: 'var(--space-3)' }}>
@@ -68,23 +69,26 @@ export function Shell() {
             <Link className="btn" to="/settings">Back up now</Link>
           </div>
         )}
-        {/* key on pathname replays the ink-fade on navigation */}
-        <div className="page" key={pathname}>
+        <div className="page" data-dashboard={onTab || undefined} key={pathname}>
           <Outlet />
         </div>
       </main>
-      <button className="fab" aria-label="Add an entry" onClick={() => open()}>+</button>
       <nav className="bottom-nav" aria-label="Main">
-        <ul>
-          {NAV.map((n) => (
-            <li key={n.to}>
-              <NavLink to={n.to} style={{ '--nav-accent': n.accent } as React.CSSProperties}>
-                <PixelIcon name={n.icon} size={22} className="nav-icon" />
-                {n.label}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
+        <div className="console-dock">
+          <ul>
+            {NAV.map((n) => (
+              <li key={n.to}>
+                <NavLink to={n.to} style={{ '--nav-accent': n.accent } as React.CSSProperties}>
+                  <PixelIcon name={n.icon} size={19} className="nav-icon" />
+                  {n.label}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+          <button className="console-add" aria-label="Add an entry" onClick={() => open()}>
+            <span aria-hidden="true">+</span><span className="console-add-label">New entry</span>
+          </button>
+        </div>
       </nav>
       <Celebrations />
     </>

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, getMeta } from '../db/schema'
 import { unlock } from '../lib/lock'
-import { Avatar } from '../components/Avatar'
 
 export const GRACE_META = 'lock.graceMinutes'
 export const DEFAULT_GRACE_MINUTES = 5
@@ -44,7 +43,7 @@ export function LockGate({ children }: { children: ReactNode }) {
 
   return (
     <div className="lock-screen">
-      <Avatar size={112} />
+      <span className="console-logo" aria-hidden="true">&gt;_</span>
       <div>
         <h1 style={{ fontSize: 'var(--step-3)' }}>OneLife</h1>
         <p className="soft">Locked for privacy.</p>

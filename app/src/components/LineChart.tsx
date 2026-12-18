@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { extent, max, min } from 'd3'
 import { scaleLinear, scalePoint } from 'd3'
-import { line as d3line, curveMonotoneX } from 'd3'
-import rough from 'roughjs'
+import { line as d3line } from 'd3'
 
 export interface Point {
   label: string
@@ -11,29 +10,26 @@ export interface Point {
 
 const W = 340
 const H = 160
-const PAD = { top: 20, right: 14, bottom: 26, left: 34 }
+const PAD = { top: 20, right: 22, bottom: 26, left: 38 }
 
 /**
- * Thin-ink line chart with dot markers. `sketched` redraws the line with rough.js strokes.
+ * Line chart with focusable data points.
  * Tap or focus a dot to read its exact value.
  */
 export function LineChart({
   data,
   unit = '',
   color = 'var(--ink)',
-  sketched = false,
   note,
   noteIndex,
 }: {
   data: Point[]
   unit?: string
   color?: string
-  sketched?: boolean
   note?: string
   noteIndex?: number
 }) {
   const [active, setActive] = useState<number | null>(null)
-  const roughRef = useRef<SVGGElement>(null)
 
   const { x, y, path, ticks } = useMemo(() => {
     const x = scalePoint<string>()
@@ -47,25 +43,14 @@ export function LineChart({
       .range([H - PAD.bottom, PAD.top])
     const path = d3line<Point>()
       .x((d) => x(d.label)!)
-      .y((d) => y(d.value))
-      .curve(curveMonotoneX)(data)
+      .y((d) => y(d.value))(data)
     return { x, y, path: path ?? '', ticks: y.ticks(4) }
   }, [data])
 
-  useEffect(() => {
-    const g = roughRef.current
-    if (!sketched || !g) return
-    const svg = g.ownerSVGElement!
-    const rc = rough.svg(svg)
-    const node = rc.linearPath(
-      data.map((d) => [x(d.label)!, y(d.value)] as [number, number]),
-      { stroke: 'currentColor', strokeWidth: 1.4, roughness: 1.1, bowing: 1.2, seed: 7 },
-    )
-    g.replaceChildren(node)
-  }, [sketched, data, x, y])
-
   const ni = noteIndex ?? data.findIndex((d) => d.value === max(data, (p) => p.value))
   const lowest = min(data, (d) => d.value)
+  const labelStep = Math.ceil((data.length - 1) / 5)
+  const last = data.length - 1
 
   return (
     <figure style={{ margin: 0 }}>
@@ -100,7 +85,7 @@ export function LineChart({
           </g>
         ))}
         {data.map((d, i) =>
-          i % 2 === 0 || i === data.length - 1 ? (
+          i === last || (i % labelStep === 0 && i <= last - labelStep) ? (
             <text
               key={d.label}
               x={x(d.label)}
@@ -113,11 +98,7 @@ export function LineChart({
             </text>
           ) : null,
         )}
-        {sketched ? (
-          <g ref={roughRef} />
-        ) : (
-          <path d={path} fill="none" stroke="currentColor" strokeWidth={1.5} />
-        )}
+        <path d={path} fill="none" stroke="currentColor" strokeWidth={1.5} />
         {data.map((d, i) => (
           <g key={d.label}>
             <circle
@@ -144,7 +125,7 @@ export function LineChart({
             />
           </g>
         ))}
-        {active !== null && (
+        {active !== null && data[active] && (
           <g
             transform={`translate(${x(data[active].label)}, ${y(data[active].value) - 14})`}
             pointerEvents="none"

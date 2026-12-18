@@ -141,7 +141,6 @@ function Backup() {
 
   return (
     <section className="card">
-      <span className="tape" aria-hidden="true" />
       <h2>Backup</h2>
       <p className="soft small">
         Backups are encrypted with a passphrase you’ll need to restore them.
@@ -316,8 +315,8 @@ function Appearance() {
   const [choice, setChoice] = useTheme()
   const opts: [ThemeChoice, string][] = [
     ['system', 'Match phone'],
-    ['paper', 'Paper'],
-    ['lamplight', 'Lamplight'],
+    ['light', 'Light'],
+    ['dark', 'Dark'],
   ]
   return (
     <section className="card">
@@ -377,7 +376,7 @@ function SampleData() {
   const exit = () => { localStorage.removeItem(DEMO_FLAG); location.replace(location.pathname) }
   const reset = async () => { await db.delete(); location.replace(location.pathname) }
   return (
-    <section className="card halftone">
+    <section className="card">
       <h2>Sample data</h2>
       <p className="soft small">
         Explore OneLife with 120 days of made-up data. It lives in a separate space, so your real

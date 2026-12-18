@@ -4,11 +4,11 @@ import { Link } from 'react-router'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, isDemo, type AccountRow, type MoneyTransactionKind, type TxnRow } from '../db/schema'
 import { BANK_PROXY_URL, bankConnections, isRealBankConnection, proxyConfigured,
-  REAL_BANK_SOURCE, SOURCE, syncAll, usesRealBankProxy } from '../domain/plaid'
+  syncAll, usesRealBankProxy } from '../domain/plaid'
 import { getBankSession, subscribeBankSession } from '../lib/bankSession'
-import { accountType, formatMoney, moneyFlow, paycheckSource, REPORTING_LABELS, type currentNetWorth, type monthlyMoney } from '../domain/money'
+import { accountType, formatMoney, moneyFlow, paycheckSource, REPORTING_LABELS, type monthlyMoney } from '../domain/money'
 import { setTransactionReporting } from '../domain/bank'
-import { shortDay, toLocalDay } from '../lib/time'
+import { shortDay } from '../lib/time'
 import { useBankConnect } from './BankConnect'
 import { useToast } from './Toast'
 import { Sheet } from './Sheet'
@@ -43,7 +43,7 @@ function Balance({ a }: { a: AccountRow }) {
   )
 }
 
-export function AccountsCard({ worth }: { worth?: ReturnType<typeof currentNetWorth> }) {
+export function AccountsCard() {
   const toast = useToast()
   const { connect, busy } = useBankConnect()
   const [syncing, setSyncing] = useState(false)
@@ -52,7 +52,7 @@ export function AccountsCard({ worth }: { worth?: ReturnType<typeof currentNetWo
   const configured = useLiveQuery(() => proxyConfigured(db), [session])
   const connections = useLiveQuery(async () => (await bankConnections(db)).filter((row) =>
     realAvailable ? isRealBankConnection(row) : !!row.tokenCipher), [realAvailable]) ?? []
-  const accounts = useLiveQuery(() => db.account.where('source').anyOf('plaid', SOURCE, REAL_BANK_SOURCE).toArray(), []) ?? []
+  const accounts = useLiveQuery(() => db.account.toArray(), []) ?? []
   if (configured === undefined) return null
 
   const sandboxAvailable = isDemo() && !!BANK_PROXY_URL
@@ -87,15 +87,6 @@ export function AccountsCard({ worth }: { worth?: ReturnType<typeof currentNetWo
           <button className="btn quiet small" onClick={refresh} disabled={syncing}>{syncing ? 'Refreshing…' : 'Refresh'}</button>
         )}
       </div>
-      {!!worth?.totals.length && (
-        <dl className="account-net-worth">
-          <dt>Net worth</dt>
-          <dd className="money-values num">
-            {worth.totals.map(({ currency, value }) => <span key={currency}>{formatMoney(value, currency)}</span>)}
-          </dd>
-          {worth.asOf && <dd className="small soft">Latest tracked balances through {shortDay(toLocalDay(worth.asOf))}</dd>}
-        </dl>
-      )}
       {!isDemo() && (realAvailable
         ? <Link className="btn" to="/settings">{configured ? 'Manage bank sync in Settings' : 'Unlock bank sync in Settings'}</Link>
         : <p className="soft">Real-bank sync is paused. Saved balances are from the last refresh.</p>)}

@@ -1,20 +1,20 @@
 import { useEffect, useState } from 'react'
 
 // Theme is a display preference, so it lives in localStorage (read before first paint), not the DB.
-export type ThemeChoice = 'system' | 'paper' | 'lamplight'
+export type ThemeChoice = 'system' | 'light' | 'dark'
 const KEY = 'onelife.theme'
 
 const media = () => window.matchMedia('(prefers-color-scheme: dark)')
 
-export function resolveTheme(choice: ThemeChoice): 'paper' | 'lamplight' {
-  if (choice === 'system') return media().matches ? 'lamplight' : 'paper'
+export function resolveTheme(choice: ThemeChoice): 'light' | 'dark' {
+  if (choice === 'system') return media().matches ? 'dark' : 'light'
   return choice
 }
 
 export function applyTheme(choice: ThemeChoice) {
   const resolved = resolveTheme(choice)
   document.documentElement.dataset.theme = resolved
-  const color = resolved === 'lamplight' ? '#1F1915' : '#F4EEE1'
+  const color = resolved === 'dark' ? '#0a0f14' : '#e9eff3'
   document
     .querySelectorAll('meta[name="theme-color"]')
     .forEach((m) => m.setAttribute('content', color))
@@ -22,7 +22,9 @@ export function applyTheme(choice: ThemeChoice) {
 
 export function getThemeChoice(): ThemeChoice {
   const v = localStorage.getItem(KEY)
-  return v === 'paper' || v === 'lamplight' ? v : 'system'
+  if (v === 'light' || v === 'paper') return 'light'
+  if (v === 'dark' || v === 'lamplight') return 'dark'
+  return v === 'system' ? 'system' : 'dark'
 }
 
 export function useTheme() {

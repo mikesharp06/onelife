@@ -29,7 +29,6 @@ export function AreaGoals({ area, month }: { area: Area; month?: { start: string
   const other = start ? progress?.filter((p) => p.goal.period !== 'month') : undefined
   return (
     <section className={`card ${area}`} aria-label="Goals" aria-busy={!progress}>
-      <span className="tape" aria-hidden="true" />
       <div className="spread" style={{ marginBottom: 'var(--space-3)' }}>
         <h2 style={{ margin: 0 }}>{start ? 'Monthly goals' : 'Goals'}</h2>
         <Link to={`/goals/new?area=${area}${start ? `&month=${start.slice(0, 7)}` : ''}`} className="btn quiet small">+ Add a goal</Link>

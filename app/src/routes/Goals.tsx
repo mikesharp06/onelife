@@ -73,7 +73,8 @@ export function GoalForm() {
     toast({ message: isNew ? 'Goal added' : 'Goal updated' })
     const returnMonth = g.area === 'money' && moneyMonth && moneyMonth !== addMonths(day, 0)
       ? `?month=${moneyMonth.slice(0, 7)}` : ''
-    navigate(isNew ? `/${g.area}${returnMonth}` : `/goals/${g.id}`, { replace: true })
+    const workspace = g.area === 'money' ? returnMonth : '?view=goals'
+    navigate(isNew ? `/${g.area}${workspace}` : `/goals/${g.id}`, { replace: true })
   }} day={day} />
 }
 

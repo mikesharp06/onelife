@@ -61,13 +61,13 @@ export default defineConfig(({ mode }) => ({
       manifest: {
         name: 'OneLife',
         short_name: 'OneLife',
-        description: 'A calm little notebook for health, money and fun.',
+        description: 'Your personal dashboard for health, money and fun.',
         start_url: '.',
         scope: '.',
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#F4EEE1',
-        theme_color: '#F4EEE1',
+        background_color: '#0a0f14',
+        theme_color: '#0a0f14',
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },

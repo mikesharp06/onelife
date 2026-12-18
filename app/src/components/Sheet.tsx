@@ -1,12 +1,17 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 
 /** Bottom sheet: thumb-reachable, focus-trapped, closes on Escape, backdrop tap or a swipe down. */
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, onClose, children, returnFocusTo }: {
+  title: string
+  onClose: () => void
+  children: ReactNode
+  returnFocusTo?: HTMLElement
+}) {
   const panel = useRef<HTMLDivElement>(null)
   const startY = useRef<number | null>(null)
 
   useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null
+    const prev = returnFocusTo ?? document.activeElement as HTMLElement | null
     const el = panel.current!
     const focusables = () => [...el.querySelectorAll<HTMLElement>('button, input, textarea, select, [tabindex="0"]')].filter((x) => !x.hasAttribute('disabled'))
     el.focus()
@@ -25,7 +30,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       document.body.style.overflow = ''
       prev?.focus?.()
     }
-  }, [onClose])
+  }, [onClose, returnFocusTo])
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>

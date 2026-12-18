@@ -23,15 +23,15 @@ export const QUICK_TYPES: { type: EventType; label: string; icon: IconName; acce
   { type: 'note', label: 'Note', icon: 'review', accent: 'var(--ink-soft)', legacy: true },
 ]
 
-type Open = { mode: 'pick' } | { mode: 'new'; type: EventType } | { mode: 'edit'; event: EventRow }
+type Open = { mode: 'pick' } | { mode: 'new'; type: EventType; returnFocusTo?: HTMLElement } | { mode: 'edit'; event: EventRow }
 
-const Ctx = createContext<{ open: (type?: EventType) => void; edit: (e: EventRow) => void }>({ open: () => {}, edit: () => {} })
+const Ctx = createContext<{ open: (type?: EventType, returnFocusTo?: HTMLElement) => void; edit: (e: EventRow) => void }>({ open: () => {}, edit: () => {} })
 export const useQuickAdd = () => useContext(Ctx)
 
 export function QuickAddProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<Open | null>(null)
   const close = useCallback(() => setState(null), [])
-  const open = useCallback((type?: EventType) => setState(type ? { mode: 'new', type } : { mode: 'pick' }), [])
+  const open = useCallback((type?: EventType, returnFocusTo?: HTMLElement) => setState(type ? { mode: 'new', type, returnFocusTo } : { mode: 'pick' }), [])
   const edit = useCallback((event: EventRow) => setState({ mode: 'edit', event }), [])
 
   let sheet: ReactNode = null
@@ -53,7 +53,8 @@ export function QuickAddProvider({ children }: { children: ReactNode }) {
     const initial = state.mode === 'edit' ? state.event : undefined
     const label = QUICK_TYPES.find((q) => q.type === type)!.label
     sheet = (
-      <Sheet title={initial ? `Edit ${label.toLowerCase()}` : label} onClose={close}>
+      <Sheet title={initial ? `Edit ${label.toLowerCase()}` : label} onClose={close}
+        returnFocusTo={state.mode === 'new' ? state.returnFocusTo : undefined}>
         <EntryForm type={type} initial={initial} onDone={close} />
       </Sheet>
     )

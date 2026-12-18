@@ -1,42 +1,34 @@
-/* OneLife design tokens: "calm pixel zine".
-   Calm paper-and-ink base; pixel, zine and punk accents used sparingly. */
-
+/* Terminal surfaces, text and section accents. */
 :root {
-  /* Paper (light) */
-  --paper: #f4eee1;
-  --card: #fbf7ee;
-  --ink: #2a2420;
-  --ink-soft: #5e544b;
-  --rule: #d9cfbe;
-  --rule-strong: #b9ac97;
+  --paper: #0a0f14;
+  --card: #101820;
+  --surface: #151f29;
+  --ink: #edf3f8;
+  --ink-soft: #a3b3c2;
+  --rule: #2b3947;
+  --rule-strong: #506475;
+  --prompt: #a7f4c5;
+  --prompt-ink: #101c16;
 
-  /* Area accents (muted) */
-  --health: #55704a;
-  --money: #2f4a6b;
-  --money-inflow: #286044;
-  --money-outflow: #a12e3b;
-  --fun: #a14b2c;
-  /* The one punk accent: stickers, the avatar's mohawk, milestone moments. Never body text. */
-  --punk: #c9364c;
-  --punk-ink: #fbf7ee; /* text on --punk */
-  --tape: rgba(232, 214, 170, 0.72);
-  --halftone: rgba(42, 36, 32, 0.12);
-  --grain-opacity: 0.07;
+  --health: #91e6ad;
+  --money: #8bdcfc;
+  --money-inflow: #91e6ad;
+  --money-outflow: #ff9a9d;
+  --fun: #ffc785;
+  --punk: #d4b5ff;
+  --punk-ink: #201432;
 
-  /* Type */
-  --font-display: 'Fraunces', 'Iowan Old Style', Georgia, serif;
-  --font-body: 'Newsreader', 'Iowan Old Style', Georgia, serif;
-  --font-pixel: 'Silkscreen', ui-monospace, monospace;
+  --font-body: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-display: var(--font-body);
+  --font-pixel: var(--font-body);
+  --step--1: 0.75rem;
+  --step-0: 0.875rem;
+  --step-1: 1rem;
+  --step-2: 1.25rem;
+  --step-3: 1.65rem;
+  --step-4: 2.25rem;
+  --step-5: 3rem;
 
-  --step--1: 0.875rem;
-  --step-0: 1.0625rem;
-  --step-1: 1.3rem;
-  --step-2: 1.65rem;
-  --step-3: 2.1rem;
-  --step-4: 2.8rem;
-  --step-5: 3.6rem;
-
-  /* Space & shape */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -46,42 +38,34 @@
   --space-7: 3rem;
   --radius: 3px;
   --hairline: 1px solid var(--rule);
-  --lift: 0 1px 0 var(--rule), 0 6px 14px -10px rgba(42, 36, 32, 0.35);
   --tap: 44px;
-
-  /* Motion */
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --dur: 200ms;
-
-  color-scheme: light;
-}
-
-/* Lamplight (dark): deep warm brown with cream ink. */
-:root[data-theme='lamplight'] {
-  --paper: #1f1915;
-  --card: #2a221c;
-  --ink: #f1e6d2;
-  --ink-soft: #c2b39c;
-  --rule: #4a3e33;
-  --rule-strong: #6b5a4a;
-
-  --health: #a9be8f;
-  --money: #9db5d6;
-  --money-inflow: #a7d7ac;
-  --money-outflow: #ff9da3;
-  --fun: #e3926f;
-  --punk: #ff6b7d;
-  --punk-ink: #1f1915;
-  --tape: rgba(214, 190, 140, 0.28);
-  --halftone: rgba(241, 230, 210, 0.1);
-  --grain-opacity: 0.09;
-  --lift: 0 1px 0 #15110e, 0 8px 18px -12px rgba(0, 0, 0, 0.7);
-
+  --shell-width: 1200px;
+  --ease: ease-out;
+  --dur: 150ms;
   color-scheme: dark;
 }
 
+:root[data-theme='light'] {
+  --paper: #e9eff3;
+  --card: #fafdff;
+  --surface: #e2eaf0;
+  --ink: #152332;
+  --ink-soft: #435769;
+  --rule: #bdccd8;
+  --rule-strong: #728799;
+  --prompt: #176443;
+  --prompt-ink: #ffffff;
+
+  --health: #226942;
+  --money: #135f87;
+  --money-inflow: #226942;
+  --money-outflow: #a12738;
+  --fun: #8c4c13;
+  --punk: #65469f;
+  --punk-ink: #ffffff;
+  color-scheme: light;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  :root {
-    --dur: 0ms;
-  }
+  :root { --dur: 0ms; }
 }
