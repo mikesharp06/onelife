@@ -1,0 +1,83 @@
+/* OneLife design tokens: "calm pixel zine".
+   Calm paper-and-ink base; pixel, zine and punk accents used sparingly. */
+
+:root {
+  /* Paper (light) */
+  --paper: #f4eee1;
+  --card: #fbf7ee;
+  --ink: #2a2420;
+  --ink-soft: #5e544b;
+  --rule: #d9cfbe;
+  --rule-strong: #b9ac97;
+
+  /* Area accents (muted) */
+  --health: #55704a;
+  --money: #2f4a6b;
+  --fun: #a14b2c;
+  /* The one punk accent: stickers, the avatar's mohawk, milestone moments. Never body text. */
+  --punk: #c9364c;
+  --punk-ink: #fbf7ee; /* text on --punk */
+  --tape: rgba(232, 214, 170, 0.72);
+  --halftone: rgba(42, 36, 32, 0.12);
+  --grain-opacity: 0.07;
+
+  /* Type */
+  --font-display: 'Fraunces', 'Iowan Old Style', Georgia, serif;
+  --font-body: 'Newsreader', 'Iowan Old Style', Georgia, serif;
+  --font-pixel: 'Silkscreen', ui-monospace, monospace;
+
+  --step--1: 0.875rem;
+  --step-0: 1.0625rem;
+  --step-1: 1.3rem;
+  --step-2: 1.65rem;
+  --step-3: 2.1rem;
+  --step-4: 2.8rem;
+  --step-5: 3.6rem;
+
+  /* Space & shape */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --radius: 3px;
+  --hairline: 1px solid var(--rule);
+  --lift: 0 1px 0 var(--rule), 0 6px 14px -10px rgba(42, 36, 32, 0.35);
+  --tap: 44px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur: 200ms;
+
+  color-scheme: light;
+}
+
+/* Lamplight (dark): deep warm brown with cream ink. */
+:root[data-theme='lamplight'] {
+  --paper: #1f1915;
+  --card: #2a221c;
+  --ink: #f1e6d2;
+  --ink-soft: #c2b39c;
+  --rule: #4a3e33;
+  --rule-strong: #6b5a4a;
+
+  --health: #a9be8f;
+  --money: #9db5d6;
+  --fun: #e3926f;
+  --punk: #ff6b7d;
+  --punk-ink: #1f1915;
+  --tape: rgba(214, 190, 140, 0.28);
+  --halftone: rgba(241, 230, 210, 0.1);
+  --grain-opacity: 0.09;
+  --lift: 0 1px 0 #15110e, 0 8px 18px -12px rgba(0, 0, 0, 0.7);
+
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur: 0ms;
+  }
+}

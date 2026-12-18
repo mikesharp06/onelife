@@ -1,0 +1,42 @@
+# Decisions
+
+Short ADR-style entries. Newest at the bottom. Each one records a change from `OneLife-SPEC.md` or a choice the spec left open.
+
+## 001 · Everything is free (2026-12-17)
+**Decision:** No paid services. Hosting, CI, storage and integrations must have a $0 path.
+**Why:** Personal app; the owner wants zero running cost.
+**Consequence:** Paid options (Plaid production, Anthropic API, Health Auto Export premium) are flagged with a free alternative before the phase that needs them.
+
+## 002 · Local-first: data lives only on the iPhone (2026-12-17)
+**Decision:** Replace the Flask/Postgres server with an on-device IndexedDB database (Dexie). No server stores user data.
+**Why:** Free, private by construction, works offline.
+**Consequence:** Spec §3 backend (Flask, SQLAlchemy, Alembic, Postgres, APScheduler) and §10 server auth/backups are replaced: schema versions live in `app/src/db/schema.ts`; the backup is a user-held JSON export (`app/src/db/backup.ts`). Phase 4 stats will be TypeScript. Export is the only backup, so the app reminds gently every 30 days.
+
+## 003 · Hosted on GitHub Pages (2026-12-17)
+**Decision:** Static build deployed by GitHub Actions to GitHub Pages. Hash routing.
+**Why:** Free. Requires a public repo on the free plan.
+**Consequences:**
+- A personal-data guard (`scripts/check-no-personal-data.mjs`) runs before every deploy; `.gitignore` blocks export and bank files.
+- All Pages sites on one account share an origin, so a dedicated GitHub account for OneLife is recommended (own origin).
+- The origin must never change: data and the passkey are tied to it.
+
+## 004 · Face ID lock instead of server login (2026-12-17)
+**Decision:** A passkey created and verified entirely on the device (`app/src/lib/lock.ts`), as a privacy screen. Replaces spec §10 passkey + password/TOTP login.
+**Why:** No server to log in to. Device encryption protects data at rest.
+**Consequence:** Lost passkey → "remove lock" with typed confirmation; data is kept.
+
+## 005 · Light-touch fun, "fun, never guilt" (2026-12-17)
+**Decision:** Replace principle 4 ("calm, not gamified") with "fun, never guilt": an original 8-bit avatar and rare milestone moments. No XP, streaks, badges or loss penalties.
+
+## 006 · Design direction: calm pixel zine (2026-12-17)
+**Decision:** Replace spec §8 "warm analog" with a calm paper/ink base plus 8-bit, anime and punk accents. Fraunces / Newsreader / Silkscreen (pixel font for labels only). One punk accent color, used sparingly. Handwritten font dropped; margin notes are italic serif.
+
+## 007 · Integrations via a stateless free proxy (planned, Phase 2)
+**Decision (tentative):** Bank (Teller free dev tier) and Fitbit Air (Google Health API) through a Cloudflare Worker that stores nothing; tokens stay encrypted on the phone (`app/src/lib/secrets.ts`). Final call before Phase 2.
+
+## 008 · Tokens never leave the device
+**Decision:** Integration tokens are encrypted with a non-extractable WebCrypto AES-GCM key kept in IndexedDB, and excluded from exports. Moving phones means reconnecting integrations once.
+**Key rotation:** Not needed for a non-extractable per-device key; to rotate, delete `secrets.key` from `meta` and reconnect integrations.
+
+## 009 · Tooling
+`oxlint` (ships with the Vite template) instead of ESLint. Playwright runs Chromium at an iPhone 15 viewport so the virtual passkey authenticator works; real Safari is checked by hand on the phone.

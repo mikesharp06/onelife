@@ -1,0 +1,115 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+
+async function shot(page: Page, name: string) {
+  await page.screenshot({ path: `test-results/screens/${name}.png`, fullPage: true })
+}
+
+test('today screen and bottom nav', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/Good|Up late/)
+  await expect(page.getByRole('img', { name: 'Your pixel avatar' }).first()).toBeVisible()
+  await shot(page, 'today')
+  for (const area of ['Health', 'Money', 'Fun', 'Review']) {
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: area }).click()
+    await expect(page.getByRole('heading', { level: 1, name: area })).toBeVisible()
+  }
+  await expect(page).toHaveURL(/#\/review$/)
+})
+
+test('style tile renders in paper and lamplight', async ({ page }) => {
+  await page.goto('/#/design')
+  await expect(page.getByRole('heading', { name: 'Calm pixel zine' })).toBeVisible()
+  const header = page.locator('header').first()
+  await header.getByRole('button', { name: 'Paper' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'paper')
+  await expect(page.getByRole('radiogroup', { name: 'Mood' })).toBeVisible()
+  await page.getByRole('radio', { name: 'Mood 5 of 5' }).click()
+  await expect(page.getByRole('radio', { name: 'Mood 5 of 5' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  )
+  await shot(page, 'design-paper')
+  await header.getByRole('button', { name: 'Lamplight' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lamplight')
+  await shot(page, 'design-lamplight')
+  await page.getByRole('button', { name: 'Play it' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'workout goal' })).toBeVisible()
+})
+
+test('export a backup and import it back', async ({ page }) => {
+  await page.goto('/#/settings')
+  await expect(page.getByText('Last backup:')).toContainText('never')
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export backup' }).click(),
+  ])
+  expect(download.suggestedFilename()).toMatch(/^onelife-\d{4}-\d{2}-\d{2}\.onelife\.json$/)
+  const text = await readFile((await download.path())!, 'utf8')
+  const file = JSON.parse(text)
+  expect(file.app).toBe('onelife')
+  expect(text).not.toContain('tokenCipher')
+  await expect(page.getByText('Last backup:')).toContainText('today')
+
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(text) })
+  const dialog = page.getByRole('dialog', { name: 'Confirm import' })
+  await expect(dialog).toContainText('records')
+  await dialog.getByRole('button', { name: 'Replace with backup' }).click()
+  await expect(page.getByText('Backup restored')).toBeVisible()
+  await page.getByRole('button', { name: 'Undo last import' }).click()
+  await expect(page.getByText('Import undone.')).toBeVisible()
+
+  // A damaged file is refused and nothing changes.
+  const bad = { ...file, data: { ...file.data, meta: [] } }
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'bad.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(bad)),
+    })
+  await expect(page.getByText(/damaged/)).toBeVisible()
+})
+
+test('works offline after the first load', async ({ page, context }) => {
+  await page.goto('/')
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready
+  })
+  await page.reload() // let the service worker control the page
+  await context.setOffline(true)
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/Good|Up late/)
+  await page.goto('/#/design')
+  await expect(page.getByRole('heading', { name: 'Calm pixel zine' })).toBeVisible()
+  await context.setOffline(false)
+})
+
+test('Face ID lock with a virtual passkey', async ({ page, context }) => {
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  })
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: 'Turn on Face ID lock' }).click()
+  await expect(page.getByText('Face ID lock is on.')).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByText('Locked for privacy.')).toBeVisible()
+  await shot(page, 'lock')
+  await page.getByRole('button', { name: 'Unlock with Face ID' }).click()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Turn off lock' }).click()
+  await expect(page.getByText('Lock removed.')).toBeVisible()
+})

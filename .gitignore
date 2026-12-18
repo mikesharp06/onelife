@@ -1,0 +1,20 @@
+# --- Personal data: never commit (this repo is public) ---
+samples/
+exports/
+*.onelife.json
+*.csv
+*.ofx
+*.qfx
+*.qif
+.env
+.env.*
+!.env.example
+
+# --- Build & tooling ---
+node_modules/
+dist/
+dev-dist/
+app/test-results/
+app/playwright-report/
+.DS_Store
+*.log

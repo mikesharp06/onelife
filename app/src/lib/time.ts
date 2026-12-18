@@ -1,0 +1,68 @@
+// All timestamps are stored as UTC ISO strings. "Days" are local days in America/Chicago.
+export const HOME_TZ = 'America/Chicago'
+
+export type LocalDay = string // 'YYYY-MM-DD'
+
+function parts(date: Date, timeZone: string) {
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+  const p: Record<string, number> = {}
+  for (const { type, value } of fmt.formatToParts(date)) {
+    if (type !== 'literal') p[type] = Number(value)
+  }
+  return p as {
+    year: number
+    month: number
+    day: number
+    hour: number
+    minute: number
+    second: number
+  }
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** The local calendar day (in `timeZone`) that a UTC instant falls on. */
+export function toLocalDay(instant: Date | string, timeZone = HOME_TZ): LocalDay {
+  const p = parts(new Date(instant), timeZone)
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}`
+}
+
+/** Offset of `timeZone` from UTC at `instant`, in minutes (Chicago: -360 or -300). */
+export function tzOffsetMinutes(instant: Date, timeZone = HOME_TZ): number {
+  const p = parts(instant, timeZone)
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
+  return Math.round((asUtc - Math.floor(instant.getTime() / 1000) * 1000) / 60000)
+}
+
+/** UTC instant of local midnight at the start of `day`. */
+function localMidnight(day: LocalDay, timeZone: string): Date {
+  const [y, m, d] = day.split('-').map(Number)
+  const guess = new Date(Date.UTC(y, m - 1, d))
+  // Two passes settle the offset even when midnight is near a DST change.
+  let t = guess.getTime() - tzOffsetMinutes(guess, timeZone) * 60000
+  t = guess.getTime() - tzOffsetMinutes(new Date(t), timeZone) * 60000
+  return new Date(t)
+}
+
+/** [start, end) in UTC covering the local day. 23 or 25 hours long on DST change days. */
+export function localDayBounds(day: LocalDay, timeZone = HOME_TZ): { start: Date; end: Date } {
+  const [y, m, d] = day.split('-').map(Number)
+  const next = new Date(Date.UTC(y, m - 1, d + 1))
+  const nextDay = `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}`
+  return { start: localMidnight(day, timeZone), end: localMidnight(nextDay, timeZone) }
+}
+
+export const nowIso = () => new Date().toISOString()
+
+export function daysBetween(fromIso: string, to = new Date()): number {
+  return Math.floor((to.getTime() - new Date(fromIso).getTime()) / 86_400_000)
+}
