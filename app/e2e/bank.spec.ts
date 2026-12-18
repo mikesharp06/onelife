@@ -17,9 +17,9 @@ test('connect a bank (fake proxy and Plaid) and see balances and transactions', 
       : path === '/exchange' ? { access_token: 'access-sandbox-1', item_id: 'item1' }
       : path === '/sync' ? { added: [
           { transaction_id: 't1', account_id: 'a1', amount: 12.5, date: '2026-12-16', name: 'Corner Cafe', merchant_name: 'Corner Cafe', pending: false, personal_finance_category: { primary: 'FOOD_AND_DRINK' } },
-          { transaction_id: 't2', account_id: 'a1', amount: -1500, date: '2026-12-15', name: 'Payroll', merchant_name: null, pending: false },
+          { transaction_id: 't2', account_id: 'a1', amount: -1500, date: '2026-12-15', name: 'Direct deposit', pending: false, personal_finance_category: { primary: 'TRANSFER_IN', detailed: 'TRANSFER_IN_ACCOUNT_TRANSFER' } },
           { transaction_id: 't3', account_id: 'a1', amount: 47, date: '2026-11-22', name: 'November Grocer', pending: false },
-          { transaction_id: 't4', account_id: 'a1', amount: -1000, date: '2026-11-28', name: 'Early Payroll', pending: false, personal_finance_category: { primary: 'INCOME', detailed: 'INCOME_WAGES' } },
+          { transaction_id: 't4', account_id: 'a1', amount: -1000, date: '2026-11-28', name: 'Early direct deposit', pending: false, personal_finance_category: { primary: 'TRANSFER_IN', detailed: 'TRANSFER_IN_ACCOUNT_TRANSFER' } },
           { transaction_id: 't5', account_id: 'a1', amount: -40, date: '2026-12-05', name: 'Uncategorized deposit', pending: false },
         ], modified: [], removed: [], next_cursor: 'c1', has_more: false }
       : path === '/accounts' ? { accounts: [
@@ -63,14 +63,14 @@ test('connect a bank (fake proxy and Plaid) and see balances and transactions', 
   const overview = page.getByRole('region', { name: 'Monthly overview' })
   await expect(overview.getByText('$6,119.60')).toBeVisible()
   await expect(overview.locator('.money-values').getByText('$12.50', { exact: true })).toHaveCSS('color', 'rgb(161, 46, 59)')
-  await expect(overview.getByText('$2,487.50')).toHaveCSS('color', 'rgb(40, 96, 68)')
-  await expect(txns.getByRole('button', { name: 'Change reporting for Early Payroll' }).getByText(/posted Nov 28/)).toBeVisible()
+  await expect(overview.getByText('$2,527.50')).toHaveCSS('color', 'rgb(40, 96, 68)')
+  await expect(txns.getByRole('button', { name: 'Change reporting for Early direct deposit' }).getByText(/posted Nov 28/)).toBeVisible()
   await expect(page.getByText(/1 transaction needs review/)).toBeVisible()
   await txns.getByRole('button', { name: 'Change reporting for Uncategorized deposit' }).click()
   const editor = page.getByRole('dialog', { name: 'Transaction reporting' })
-  await editor.getByLabel('Count as').selectOption('income')
+  await editor.getByLabel('Count as').selectOption('transfer')
   await editor.getByRole('button', { name: 'Save reporting' }).click()
-  await expect(overview.getByText('$2,527.50')).toBeVisible()
+  await expect(overview.getByText('$2,487.50')).toBeVisible()
 
   const monthNav = page.getByRole('navigation', { name: 'Browse months' })
   const monthHeading = monthNav.getByRole('heading', { name: 'December 2026' })
@@ -84,7 +84,7 @@ test('connect a bank (fake proxy and Plaid) and see balances and transactions', 
   await expect(monthNav.getByRole('heading', { name: 'November 2026' })).toBeVisible()
   await expect(txns.getByText('November Grocer')).toBeVisible()
   await expect(txns.getByText('Corner Cafe')).toHaveCount(0)
-  await expect(txns.getByText('Early Payroll')).toHaveCount(0)
+  await expect(txns.getByText('Early direct deposit')).toHaveCount(0)
   await expect(overview.getByText('Net worth', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Money trends' }).getByText(/Synced transactions from Nov 22, 2026/)).toBeVisible()
 
@@ -108,6 +108,8 @@ test('live bank flow authorizes the owner and uses an opaque connection ID', asy
   const id = '00000000-0000-4000-8000-000000000001'
   const authCors = { ...cors, 'access-control-allow-headers': 'content-type, x-onelife-key, authorization' }
   const payloads: Record<string, unknown>[] = []
+  const now = new Date('2026-12-17T18:00:00Z')
+  await page.clock.setFixedTime(now)
   await page.route(proxy + '/**', async (route) => {
     const req = route.request()
     const headers = req.headers()
@@ -116,7 +118,7 @@ test('live bank flow authorizes the owner and uses an opaque connection ID', asy
     let body: Record<string, unknown>
     if (path === '/bank/session') {
       expect(headers['x-onelife-key']).toBe('a'.repeat(64))
-      body = { session: 'fixture-session', expires_at: Math.floor(Date.now() / 1000) + 1800 }
+      body = { session: 'fixture-session', expires_at: Math.floor(now.getTime() / 1000) + 1800 }
     } else {
       expect(headers.authorization).toBe('Bearer fixture-session')
       expect(headers['x-onelife-key']).toBeUndefined()
@@ -126,7 +128,10 @@ test('live bank flow authorizes the owner and uses an opaque connection ID', asy
       else if (path === '/bank/link-token') body = { link_token: 'link-production-fixture' }
       else if (path === '/bank/exchange') body = { connection_id: id }
       else if (path === '/bank/sync') body = {
-        added: [], modified: [], removed: [], next_cursor: 'visible-cursor', has_more: false,
+        added: payload.cursor ? [
+          { transaction_id: 'pay', account_id: 'acct', amount: -750, date: '2026-12-15', name: 'Fixture direct deposit', pending: false,
+            personal_finance_category: { primary: 'TRANSFER_IN', detailed: 'TRANSFER_IN_ACCOUNT_TRANSFER' } },
+        ] : [], modified: [], removed: [], next_cursor: 'visible-cursor', has_more: false,
       }
       else if (path === '/bank/accounts') body = { accounts: [
         { account_id: 'acct', name: 'Live fixture checking', type: 'depository',
@@ -150,11 +155,16 @@ test('live bank flow authorizes the owner and uses an opaque connection ID', asy
   await banks.getByRole('button', { name: 'Connect a real bank' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Connected Live Fixture Bank' })).toBeVisible()
   await page.goto('/#/money')
-  await expect(page.getByRole('region', { name: 'Accounts' }).getByText('Live fixture checking')).toBeVisible()
+  const accounts = page.getByRole('region', { name: 'Accounts' })
+  await expect(accounts.getByText('Live fixture checking')).toBeVisible()
+  await accounts.getByRole('button', { name: 'Refresh' }).click()
+  const overview = page.getByRole('region', { name: 'Monthly overview' })
+  await overview.getByText('How totals are calculated').click()
+  await expect(overview.locator('dt').filter({ hasText: 'Money in' }).locator('+ dd')).toHaveText('$750.00')
   await page.goto('/#/settings')
   await banks.getByRole('button', { name: 'Disconnect' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Delete them' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Disconnected Live Fixture Bank' })).toBeVisible()
-  expect(payloads.filter((payload) => payload.connection_id === id)).toHaveLength(3)
+  expect(payloads.filter((payload) => payload.connection_id === id)).toHaveLength(5)
   expect(payloads.every((payload) => !('access_token' in payload))).toBe(true)
 })

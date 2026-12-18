@@ -123,7 +123,7 @@ export function Money() {
                 <dt>Refunds</dt><dd>{formatMoney(refunds, currency)}</dd>
               </dl>
             ))}
-            <p className="small soft">Totals use posted activity. Transfers, card payments, and transactions needing review stay out. Paychecks in the last {PAYCHECK_WINDOW_DAYS} days count toward the following month.</p>
+            <p className="small soft">Totals use posted activity and exclude known transfers and card payments. Unclassified bank deposits and withdrawals count by direction while marked for review. Paychecks in the last {PAYCHECK_WINDOW_DAYS} days count toward the following month.</p>
           </details>
         )}
         {!!money?.reviewCount && <p className="small soft">{money.reviewCount} {money.reviewCount === 1 ? 'transaction needs' : 'transactions need'} review. Tap a transaction to change how it counts.</p>}

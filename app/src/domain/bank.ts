@@ -1,5 +1,6 @@
 import type { AccountRow, OneLifeDB, TxnRow } from '../db/schema'
-import { newId } from '../db/schema'
+import { newId, setMeta } from '../db/schema'
+import { getPaycheckSources, paycheckSource, PAYCHECK_SOURCES_META } from './money'
 
 /**
  * Bank data writes, shared by every source (Teller sync, file import). Provider adapters turn
@@ -18,10 +19,19 @@ export async function setTransactionReporting(
   id: string,
   kind: TxnRow['budgetKind'],
   month: TxnRow['budgetMonth'],
+  rememberPaycheck?: boolean,
 ) {
-  if (!(await db.txn.update(id, { budgetKind: kind, budgetMonth: month }))) {
-    throw new Error('This transaction is no longer available.')
-  }
+  await db.transaction('rw', [db.txn, db.meta], async () => {
+    const txn = await db.txn.get(id)
+    if (!txn) throw new Error('This transaction is no longer available.')
+    await db.txn.update(id, { budgetKind: kind, budgetMonth: month })
+    const source = paycheckSource(txn)
+    if (rememberPaycheck === undefined || !source) return
+    const sources = await getPaycheckSources(db)
+    if (rememberPaycheck && kind === 'paycheck') sources.add(source)
+    else sources.delete(source)
+    await setMeta(db, PAYCHECK_SOURCES_META, [...sources])
+  })
 }
 
 /** Insert or refresh accounts; keeps each account's id and creation time. */

@@ -76,6 +76,7 @@ export function currentNetWorth(accounts: AccountRow[]) {
 }
 
 export const PAYCHECK_WINDOW_DAYS = 5
+export const PAYCHECK_SOURCES_META = 'money.paycheckSources'
 const TRANSFER_WINDOW_DAYS = 3
 type ReportingKind = MoneyTransactionKind | 'review' | 'pending'
 
@@ -94,6 +95,23 @@ interface BankEntry {
   day: string
   kind: ReportingKind
   currency: string
+  accountType?: AccountRow['type']
+  rememberedPaycheck: boolean
+}
+
+export function paycheckSource(txn: TxnRow) {
+  if (txn.status !== 'posted' || txn.amount <= 0) return
+  // Require a payer beyond a generic bank memo before applying a rule to other deposits.
+  const source = (txn.merchant ?? txn.description).toLowerCase()
+    .replace(/\b(?:direct|dir)[\s.:-]*dep(?:osit)?\b/g, ' ')
+    .replace(/\b(?:ach|deposit|credit|payroll|pay\s*check|wages|salary|des|uncategorized|unknown|misc(?:ellaneous)?|electronic|transaction|online)\b/g, ' ')
+    .replace(/[^a-z]+/g, ' ').trim().replace(/\s+/g, ' ')
+  if (source.length >= 3) return JSON.stringify([txn.accountId, source])
+}
+
+export async function getPaycheckSources(db: OneLifeDB) {
+  const value = (await db.meta.get(PAYCHECK_SOURCES_META))?.value
+  return new Set<string>(Array.isArray(value) ? value.filter((source): source is string => typeof source === 'string') : [])
 }
 
 const spendingCategories = new Set([
@@ -109,12 +127,16 @@ function autoKind(txn: TxnRow, account?: AccountRow): ReportingKind {
   const description = txn.description ?? ''
   const type = account && accountType(account.type, account.subtype)
   const creditMemo = /\b(?:credit\s+(?:card|crd)\b.*\b(?:payment|autopay|pmt)|(?:payment|autopay|pmt)\b.*\bcredit\s+(?:card|crd))\b/i
-  const cardReceipt = /\b(?:thank you|autopay|payment received|(?:ach|online|mobile)\s+(?:payment|pmt))\b/i
+  const cardReceipt = /\b(?:thank you|autopay|payment received|(?:ach|online|mobile|auto(?:matic)?)\s+(?:payment|pmt))\b/i
   if (detail === 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT' || creditMemo.test(description) ||
       (type === 'credit' && txn.amount > 0 && cardReceipt.test(description))) return 'transfer'
-  const bankPayrollMemo = category === 'income' && !detail && /\bdirect\s+dep(?:osit)?\b/i.test(description)
+  const directDeposit = /\b(?:direct|dir)[\s.:-]*dep(?:osit)?\b/i.test(description)
+  const nonPayrollDeposit = /\b(?:loan|tax refund|benefits?|social security|pension|reimbursement|cashback)\b/i.test(description) ||
+    detail === 'TRANSFER_IN_CASH_ADVANCES_AND_LOANS' ||
+    (detail.startsWith('INCOME_') && !/^INCOME_(?:WAGES|OTHER_INCOME)$/.test(detail))
+  const bankPayrollMemo = (type === 'depository' || category === 'income') && directDeposit && !nonPayrollDeposit
   if (txn.amount > 0 && (detail.startsWith('INCOME_WAGES') || bankPayrollMemo ||
-      /\b(?:payroll|paycheck|salary)\b/i.test(description))) {
+      /\b(?:payroll|pay\s*check|salary|wages)\b/i.test(description))) {
     return 'paycheck'
   }
 
@@ -174,18 +196,28 @@ function withoutArchivedDuplicates(txns: TxnRow[], accounts: ReadonlyMap<string,
   })
 }
 
-function reportTransactions(txns: TxnRow[], accounts: ReadonlyMap<string, AccountRow>) {
-  const entries = withoutArchivedDuplicates(txns, accounts).map((txn) => ({
-    txn,
-    kind: txn.status === 'posted' ? txn.budgetKind ?? autoKind(txn, accounts.get(txn.accountId)) : 'pending' as const,
-    currency: currencyCode(accounts.get(txn.accountId)?.currency),
-  }))
+function reportTransactions(txns: TxnRow[], accounts: ReadonlyMap<string, AccountRow>, paycheckSources: ReadonlySet<string>) {
+  const entries = withoutArchivedDuplicates(txns, accounts).map((txn) => {
+    const account = accounts.get(txn.accountId)
+    const type = account ? accountType(account.type, account.subtype) : undefined
+    const source = type === 'depository' ? paycheckSource(txn) : undefined
+    const rememberedPaycheck = !!source && paycheckSources.has(source)
+    return {
+      txn,
+      kind: txn.status === 'posted' ? txn.budgetKind ?? (rememberedPaycheck ? 'paycheck' : autoKind(txn, account)) : 'pending' as const,
+      currency: currencyCode(account?.currency),
+      accountType: type,
+      rememberedPaycheck,
+    }
+  })
   // Pair obvious movements across linked accounts. An ambiguous match stays in review.
   const candidates = new Map<string, typeof entries>()
   for (const entry of entries) {
     const { txn, currency, kind } = entry
-    const eligible = kind === 'transfer' || kind === 'review' || (kind === 'spend' && !txn.category)
-    if (!eligible || txn.budgetKind || !Number.isFinite(txn.amount) || txn.amount === 0 || currency === 'XXX' ||
+    const paymentMemo = /\b(?:payment|pmt|autopay|ach)\b/i.test(txn.description)
+    const eligible = kind === 'transfer' || kind === 'review' || (kind === 'spend' && (!txn.category || paymentMemo))
+    if (!eligible || (txn.budgetKind && txn.budgetKind !== 'transfer') ||
+        !Number.isFinite(txn.amount) || txn.amount === 0 || currency === 'XXX' ||
         !accounts.has(txn.accountId)) continue
     const key = `${currency}:${cents(txn.amount)}`
     const group = candidates.get(key)
@@ -212,9 +244,19 @@ function reportTransactions(txns: TxnRow[], accounts: ReadonlyMap<string, Accoun
 }
 
 function contribution(entry: BankEntry) {
-  const { txn, kind } = entry
-  if (kind === 'pending' || kind === 'transfer' || kind === 'review' || !Number.isFinite(txn.amount)) return
+  const { txn, kind, accountType } = entry
+  if (kind === 'pending' || kind === 'transfer' || !Number.isFinite(txn.amount)) return
   const amount = cents(txn.amount)
+  // Ambiguous posted checking/savings movements still affect cash flow. Card credits
+  // reduce card spending. Keep labels marked for review and let local overrides win.
+  if (kind === 'review') {
+    if (accountType !== 'depository' && accountType !== 'credit') return
+    return {
+      income: accountType === 'depository' ? Math.max(0, amount) : 0,
+      spent: Math.max(0, -amount),
+      refunds: accountType === 'credit' ? Math.max(0, amount) : 0,
+    }
+  }
   return kind === 'income' || kind === 'paycheck' ? { income: amount, spent: 0, refunds: 0 }
     : kind === 'refund' ? { income: 0, spent: 0, refunds: Math.abs(amount) }
     : { income: 0, spent: -amount, refunds: 0 }
@@ -238,17 +280,18 @@ function monthlyFlows(entries: BankEntry[]) {
 }
 
 export async function loadMoneyHistory(db: OneLifeDB, today: string) {
-  return db.transaction('r', [db.account, db.txn, db.event], async () => {
-    const [accounts, transactions, logged] = await Promise.all([
+  return db.transaction('r', [db.account, db.txn, db.event, db.meta], async () => {
+    const [accounts, transactions, logged, paycheckSources] = await Promise.all([
       db.account.toArray(),
       db.txn.where('day').belowOrEqual(today).toArray(),
       db.event.where('day').belowOrEqual(today).filter((row) => row.type === 'saving').reverse().toArray(),
+      getPaycheckSources(db),
     ])
     const accountsById = accountMap(accounts)
     const posted = transactions.filter((txn) => txn.status === 'posted')
     return {
       accountsById,
-      entries: reportTransactions(transactions, accountsById),
+      entries: reportTransactions(transactions, accountsById, paycheckSources),
       logged,
       worth: currentNetWorth(accounts),
       firstPostedDay: posted[0]?.day,
@@ -300,12 +343,13 @@ export function monthlyMoneyTrends(history: MoneyHistory, today: string) {
 /** Goals use the same reporting dates and categories as Money and only count USD. */
 export async function moneyGoalDays(db: OneLifeDB, from: string, to: string, metric: 'spend' | 'savings') {
   const days = new Map<string, number>()
-  const [accounts, transactions] = await Promise.all([
+  const [accounts, transactions, paycheckSources] = await Promise.all([
     db.account.toArray(),
     db.txn.where('day').between(addDays(from, -PAYCHECK_WINDOW_DAYS - TRANSFER_WINDOW_DAYS),
       addDays(to, TRANSFER_WINDOW_DAYS), true, true).toArray(),
+    getPaycheckSources(db),
   ])
-  for (const entry of reportTransactions(transactions, accountMap(accounts))) {
+  for (const entry of reportTransactions(transactions, accountMap(accounts), paycheckSources)) {
     if (entry.currency !== 'USD' || entry.day < from || entry.day > to) continue
     const row = contribution(entry)
     if (!row) continue

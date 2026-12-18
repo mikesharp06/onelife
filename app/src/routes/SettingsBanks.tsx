@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, isDemo } from '../db/schema'
 import { BANK_PROXY_URL, bankConnections, BankError, disconnect, isRealBankConnection,
-  proxyConfigured, restoreRealConnections, saveProxySettings, syncConnection, usesRealBankProxy } from '../domain/plaid'
+  proxyConfigured, restoreRealConnections, saveProxySettings, syncAll, syncConnection, usesRealBankProxy } from '../domain/plaid'
 import { endBankSession, getBankSession, startBankSession, subscribeBankSession } from '../lib/bankSession'
 import { useBankConnect } from '../components/BankConnect'
 import { since } from '../components/BankCards'
@@ -57,6 +57,14 @@ export function Banks() {
     } finally {
       setKey('')
       setUnlocking(false)
+    }
+    if (getBankSession()) {
+      try {
+        const result = await syncAll(db, true)
+        if (result.failed) toast({ message: 'Some banks didn’t refresh. Check Settings → Banks.' })
+      } catch {
+        toast({ message: 'Couldn’t refresh accounts. Try Refresh in Money.' })
+      }
     }
   }
 

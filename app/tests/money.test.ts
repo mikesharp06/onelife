@@ -24,7 +24,7 @@ it('totals posted spend after refunds and estimates savings without counting tra
     txn('salary', 500, { category: 'income' }),
     txn('purchase', -135, { category: 'general merchandise' }),
     txn('refund', 20, { category: 'general merchandise' }),
-    txn('transfer', -50, { category: 'transfer out' }),
+    txn('transfer', -50, { category: 'transfer out', categoryDetail: 'TRANSFER_OUT_ACCOUNT_TRANSFER' }),
     txn('card-debit', -200, { category: 'loan payments', categoryDetail: 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT' }),
     txn('old-card-payment', -40, { category: 'loan payments', description: 'Credit card payment' }),
     txn('pending', -600, { status: 'pending' }),
@@ -92,10 +92,13 @@ it('counts early payroll in the following month consistently in summaries, goals
   await applyTransactions(db, 'fixture:checking', 'fixture', [
     txn('earliest', -10, { day: '2026-08-15' }),
     txn('midmonth-paycheck', 1000, { day: '2026-11-15', category: 'income', categoryDetail: 'INCOME_WAGES' }),
-    txn('early-paycheck', 1000, { day: '2026-11-28', description: 'Example payroll' }),
+    txn('early-paycheck', 1000, {
+      day: '2026-11-28', description: 'Example Industries DES: DIR DEP',
+      category: 'transfer in', categoryDetail: 'TRANSFER_IN_ACCOUNT_TRANSFER',
+    }),
     txn('ordinary-income', 22, { day: '2026-11-30', category: 'income' }),
-    txn('current-bill', -150, { day: '2026-12-01' }),
-    txn('unmatched-credit', 50, { day: '2026-12-01' }),
+    txn('current-bill', -150, { day: '2026-12-01', category: 'transfer out', description: 'Example utility ACH' }),
+    txn('unmatched-credit', 50, { day: '2026-12-01', category: 'transfer in', description: 'Electronic credit' }),
   ], '2026-08-01')
   const nov = await loadMoneyHistory(db, '2026-11-28')
   const before = monthlyMoney(nov, '2026-11-01', '2026-11-28')
@@ -109,10 +112,10 @@ it('counts early payroll in the following month consistently in summaries, goals
   expect(history.firstPostedDay).toBe('2026-08-15')
   expect(current.transactions.find(({ txn: row }) => row.sourceRef === 'early-paycheck'))
     .toMatchObject({ day: '2026-12-01', displayDay: '2026-12-01' })
-  expect(current.flows[0]).toMatchObject({ income: 1000, spend: 150, savings: 850 })
-  expect(current.reviewCount).toBe(1)
+  expect(current.flows[0]).toMatchObject({ income: 1050, spend: 150, savings: 900 })
+  expect(current.reviewCount).toBe(2)
   expect(monthlyMoney(history, '2026-11-01', today).flows[0].income).toBe(1022)
-  expect(await moneyGoalDays(db, '2026-12-01', today, 'savings')).toEqual(new Map([['2026-12-01', 850]]))
+  expect(await moneyGoalDays(db, '2026-12-01', today, 'savings')).toEqual(new Map([['2026-12-01', 900]]))
   const trends = monthlyMoneyTrends(history, today)
   expect(trends.map((row) => row.month)).toEqual(['2026-12-01', '2026-11-01', '2026-08-01'])
   expect(trends[0].flows).toEqual(current.flows)
@@ -121,7 +124,7 @@ it('counts early payroll in the following month consistently in summaries, goals
 it('deduplicates an inter-account card payment and keeps a reporting correction across provider updates', async () => {
   const db = await freshDb()
   await upsertAccounts(db, [checking, card])
-  const out = txn('card-out', -250, { description: 'Online bill payment' })
+  const out = txn('card-out', -250, { category: 'general services', description: 'Example card ACH payment' })
   await applyDelta(db, 'fixture', [
     { ...out, accountRef: 'checking' },
     { ...txn('card-in', 250, { description: 'Online payment' }), accountRef: 'card' },
@@ -130,12 +133,35 @@ it('deduplicates an inter-account card payment and keeps a reporting correction 
   const today = '2026-12-17'
   let history = await loadMoneyHistory(db, today)
   expect(history.entries.find(({ txn: row }) => row.sourceRef === 'card-out')?.kind).toBe('transfer')
-  expect(monthlyMoney(history, '2026-12-01', today).flows).toEqual([])
+  expect(monthlyMoney(history, '2026-12-01', today).flows[0]).toMatchObject({ income: 42, spend: 0, savings: 42 })
   const row = history.entries.find(({ txn: entry }) => entry.sourceRef === 'unclear')!.txn
   await setTransactionReporting(db, row.id, 'income', 'posted')
   await applyDelta(db, 'fixture', [{ ...txn('unclear', 45, { category: 'transfer in' }), accountRef: 'checking' }], [])
   history = await loadMoneyHistory(db, today)
   expect(monthlyMoney(history, '2026-12-01', today).flows[0]).toMatchObject({ income: 45, spend: 0, savings: 45 })
+})
+
+it('remembers a paycheck payer for posted deposits in the same account only', async () => {
+  const db = await freshDb()
+  await upsertAccounts(db, [checking, { ...checking, sourceRef: 'savings' }])
+  const transfer = { category: 'transfer in', categoryDetail: 'TRANSFER_IN_ACCOUNT_TRANSFER' }
+  await applyDelta(db, 'fixture', [
+    { ...txn('early', 1000, { ...transfer, day: '2026-11-28', description: 'Orbit Industries ACH credit' }), accountRef: 'checking' },
+    { ...txn('same-payer', 1200, { ...transfer, description: 'Orbit Industries Deposit' }), accountRef: 'checking' },
+    { ...txn('different-payer', 400, { ...transfer, description: 'Different Industries ACH credit' }), accountRef: 'checking' },
+    { ...txn('different-account', 500, { ...transfer, description: 'Orbit Industries Deposit' }), accountRef: 'savings' },
+  ], [])
+  const today = '2026-12-17'
+  let history = await loadMoneyHistory(db, today)
+  expect(monthlyMoney(history, '2026-12-01', today).flows).toEqual([])
+  const row = history.entries.find(({ txn: entry }) => entry.sourceRef === 'early')!.txn
+  await setTransactionReporting(db, row.id, 'paycheck', undefined, true)
+  history = await loadMoneyHistory(db, today)
+  expect(monthlyMoney(history, '2026-12-01', today).flows[0].income).toBe(2200)
+  expect(history.entries.find(({ txn: entry }) => entry.sourceRef === 'early')?.day).toBe('2026-12-01')
+  await setTransactionReporting(db, row.id, 'paycheck', undefined, false)
+  history = await loadMoneyHistory(db, today)
+  expect(monthlyMoney(history, '2026-12-01', today).flows[0].income).toBe(1000)
 })
 
 it('counts overlapping archived transactions only once while keeping older and repeated purchases', async () => {

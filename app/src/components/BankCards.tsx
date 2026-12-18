@@ -1,11 +1,12 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, isDemo, type AccountRow, type MoneyTransactionKind, type TxnRow } from '../db/schema'
-import { BANK_PROXY_URL, bankConnections, proxyConfigured,
+import { BANK_PROXY_URL, bankConnections, isRealBankConnection, proxyConfigured,
   REAL_BANK_SOURCE, SOURCE, syncAll, usesRealBankProxy } from '../domain/plaid'
-import { accountType, formatMoney, moneyFlow, REPORTING_LABELS, type monthlyMoney } from '../domain/money'
+import { getBankSession, subscribeBankSession } from '../lib/bankSession'
+import { accountType, formatMoney, moneyFlow, paycheckSource, REPORTING_LABELS, type monthlyMoney } from '../domain/money'
 import { setTransactionReporting } from '../domain/bank'
 import { shortDay } from '../lib/time'
 import { useBankConnect } from './BankConnect'
@@ -46,8 +47,11 @@ export function AccountsCard() {
   const toast = useToast()
   const { connect, busy } = useBankConnect()
   const [syncing, setSyncing] = useState(false)
-  const configured = useLiveQuery(() => proxyConfigured(db), [])
-  const connections = useLiveQuery(async () => (await bankConnections(db)).filter((row) => !!row.tokenCipher), []) ?? []
+  const session = useSyncExternalStore(subscribeBankSession, getBankSession)
+  const realAvailable = usesRealBankProxy(db)
+  const configured = useLiveQuery(() => proxyConfigured(db), [session])
+  const connections = useLiveQuery(async () => (await bankConnections(db)).filter((row) =>
+    realAvailable ? isRealBankConnection(row) : !!row.tokenCipher), [realAvailable]) ?? []
   const accounts = useLiveQuery(() => db.account.where('source').anyOf('plaid', SOURCE, REAL_BANK_SOURCE).toArray(), []) ?? []
   if (configured === undefined) return null
 
@@ -60,23 +64,31 @@ export function AccountsCard() {
     else groupedAccounts.set(type, [account])
   }
   const lastSync = connections.map((c) => c.lastSyncAt).filter(Boolean).sort().at(-1)
+  const canRefresh = (realAvailable || sandboxAvailable) && configured &&
+    connections.some((row) => row.status !== 'disconnected' && row.status !== 'needs_reauth')
   const refresh = async () => {
     setSyncing(true)
-    const r = await syncAll(db)
-    setSyncing(false)
-    toast({ message: r.failed ? 'Some banks didn’t refresh. Check Settings → Banks.' : 'Up to date' })
+    try {
+      const result = await syncAll(db)
+      toast({ message: result.failed ? 'Some banks didn’t refresh. Check Settings → Banks.'
+        : result.synced ? 'Accounts refreshed' : 'No accounts were refreshed. Check Settings → Banks.' })
+    } catch {
+      toast({ message: 'Couldn’t refresh accounts. Check Settings → Banks.' })
+    } finally {
+      setSyncing(false)
+    }
   }
 
   return (
     <section className="card money" aria-label="Accounts">
       <div className="spread" style={{ marginBottom: 'var(--space-3)' }}>
         <h2 style={{ margin: 0 }}>Accounts</h2>
-        {sandboxAvailable && configured && connections.length > 0 && (
+        {canRefresh && (
           <button className="btn quiet small" onClick={refresh} disabled={syncing}>{syncing ? 'Refreshing…' : 'Refresh'}</button>
         )}
       </div>
-      {!isDemo() && (usesRealBankProxy(db)
-        ? <Link className="btn" to="/settings">Manage bank sync in Settings</Link>
+      {!isDemo() && (realAvailable
+        ? <Link className="btn" to="/settings">{configured ? 'Manage bank sync in Settings' : 'Unlock bank sync in Settings'}</Link>
         : <p className="soft">Real-bank sync is paused. Saved balances are from the last refresh.</p>)}
       {sandboxAvailable && !configured && <Link className="btn" to="/settings">Set up Sandbox in Settings</Link>}
       {sandboxAvailable && configured && connections.filter((c) => c.status === 'needs_reauth').map((c) => (
@@ -182,12 +194,16 @@ function TransactionEditor({ entry, onClose }: { entry: ReportedTransaction; onC
   const { txn } = entry
   const [kind, setKind] = useState<MoneyTransactionKind | 'auto'>(txn.budgetKind ?? 'auto')
   const [month, setMonth] = useState<TxnRow['budgetMonth'] | 'auto'>(txn.budgetMonth ?? 'auto')
+  const [rememberPaycheck, setRememberPaycheck] = useState(entry.rememberedPaycheck)
   const [saving, setSaving] = useState(false)
+  const canRememberPaycheck = entry.accountType === 'depository' && !!paycheckSource(txn)
   const toast = useToast()
   async function save() {
     setSaving(true)
     try {
-      await setTransactionReporting(db, txn.id, kind === 'auto' ? undefined : kind, month === 'auto' ? undefined : month)
+      const remember = canRememberPaycheck && rememberPaycheck !== entry.rememberedPaycheck ? rememberPaycheck : undefined
+      await setTransactionReporting(db, txn.id, kind === 'auto' ? undefined : kind,
+        month === 'auto' ? undefined : month, remember)
       onClose()
     } catch (error) {
       toast({ message: error instanceof Error ? error.message : 'Couldn’t save the transaction.' })
@@ -211,6 +227,13 @@ function TransactionEditor({ entry, onClose }: { entry: ReportedTransaction; onC
             ))}
           </select>
         </label>
+        {canRememberPaycheck && (kind === 'paycheck' || entry.rememberedPaycheck) && (
+          <label className="row">
+            <input type="checkbox" checked={rememberPaycheck}
+              onChange={(event) => setRememberPaycheck(event.target.checked)} />
+            Treat matching deposits in this account as paychecks
+          </label>
+        )}
         <label className="field">
           <span className="pixel-label">Reporting month</span>
           <select className="select" value={month} onChange={(event) => setMonth(event.target.value as typeof month)}>
