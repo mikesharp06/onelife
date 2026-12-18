@@ -7,7 +7,7 @@ import { endBankSession, getBankSession, startBankSession, subscribeBankSession 
 import { useBankConnect } from '../components/BankConnect'
 import { since } from '../components/BankCards'
 import { Sheet } from '../components/Sheet'
-import { SoFiImport } from '../components/SoFiImport'
+import { BankStatementImport } from '../components/BankStatementImport'
 import { useToast } from '../components/Toast'
 
 const STATUS: Record<string, string> = { connected: 'connected', error: 'last refresh failed', needs_reauth: 'needs sign-in', disconnected: 'disconnected' }
@@ -146,7 +146,7 @@ export function Banks() {
         </>
       )}
 
-      <SoFiImport />
+      <BankStatementImport />
 
       {removing && (
         <Sheet title={`Disconnect ${removing.label}?`} onClose={() => setRemoving(null)}>

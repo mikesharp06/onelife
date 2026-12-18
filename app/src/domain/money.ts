@@ -1,5 +1,6 @@
 import type { AccountRow, BalanceSnapshotRow, EventRow, MoneyTransactionKind, OneLifeDB, TxnRow } from '../db/schema'
 import { addDays, addMonths, diffDays, toLocalDay } from '../lib/time'
+import { matchStatementRows, statementInstitution } from './bankStatement'
 
 const cents = (amount: number) => Math.round(amount * 100)
 const currencyCode = (value?: string) => value && /^[A-Z]{3}$/.test(value) ? value : 'XXX'
@@ -201,21 +202,25 @@ function withoutArchivedDuplicates(txns: TxnRow[], accounts: ReadonlyMap<string,
 }
 
 function withoutStatementDuplicates(txns: TxnRow[], accounts: ReadonlyMap<string, AccountRow>) {
-  const key = (txn: TxnRow) => JSON.stringify([txn.accountId, txn.day, cents(txn.amount)])
-  const providerCounts = new Map<string, number>()
+  const byAccount = new Map<string, { imported: TxnRow[]; synced: TxnRow[] }>()
   for (const txn of txns) {
-    if (txn.status !== 'posted' || txn.source !== accounts.get(txn.accountId)?.source) continue
-    const id = key(txn)
-    providerCounts.set(id, (providerCounts.get(id) ?? 0) + 1)
+    if (txn.source !== STATEMENT_SOURCE) continue
+    const group = byAccount.get(txn.accountId) ?? { imported: [], synced: [] }
+    group.imported.push(txn)
+    byAccount.set(txn.accountId, group)
   }
-  return txns.filter((txn) => {
-    if (txn.source !== STATEMENT_SOURCE) return true
-    const id = key(txn)
-    const count = providerCounts.get(id) ?? 0
-    if (!count) return true
-    providerCounts.set(id, count - 1)
-    return false
-  })
+  if (!byAccount.size) return txns
+  for (const txn of txns) {
+    if (txn.status === 'posted' && txn.source === accounts.get(txn.accountId)?.source) byAccount.get(txn.accountId)?.synced.push(txn)
+  }
+  const duplicates = new Set<TxnRow>()
+  for (const [id, { imported, synced }] of byAccount) {
+    const account = accounts.get(id)
+    if (!account) continue
+    const matched = matchStatementRows(imported, synced, statementInstitution(account) === 'Capital One')
+    for (const txn of matched) duplicates.add(txn)
+  }
+  return txns.filter((txn) => !duplicates.has(txn))
 }
 
 function mentionsAccount(txn: TxnRow, account: AccountRow) {

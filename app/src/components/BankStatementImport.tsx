@@ -1,26 +1,26 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/schema'
-import { importSoFiStatement, previewSoFiImport } from '../domain/bank'
-import { isSoFiDepositAccount, matchesSoFiStatement, parseSoFiStatement, type SoFiStatement } from '../domain/sofiStatement'
+import { importBankStatement, previewBankStatementImport } from '../domain/bank'
+import { matchesBankStatement, parseBankStatement, statementInstitution, type BankStatement } from '../domain/bankStatement'
 import { Sheet } from './Sheet'
 import { useToast } from './Toast'
 
-export function SoFiImport() {
+export function BankStatementImport() {
   const toast = useToast()
-  const accounts = useLiveQuery(() => db.account.filter(isSoFiDepositAccount).toArray(), []) ?? []
+  const accounts = useLiveQuery(() => db.account.filter((account) => !!statementInstitution(account)).toArray(), []) ?? []
   const [open, setOpen] = useState(false)
-  const [statement, setStatement] = useState<SoFiStatement>()
+  const [statement, setStatement] = useState<BankStatement>()
   const [accountId, setAccountId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const eligible = statement ? accounts.filter((account) => matchesSoFiStatement(account, statement)) : []
+  const eligible = statement ? accounts.filter((account) => matchesBankStatement(account, statement)) : []
   const target = eligible.find((account) => account.id === accountId)
   const preview = useLiveQuery(async () => {
     if (!statement || !target) return
     const identity = { statement, accountId: target.id }
     try {
-      return { ...identity, plan: await previewSoFiImport(db, target.id, statement), error: undefined }
+      return { ...identity, plan: await previewBankStatementImport(db, target.id, statement), error: undefined }
     } catch {
       return { ...identity, plan: undefined, error: 'Couldn’t preview this import. Check that the account is still linked.' }
     }
@@ -42,8 +42,8 @@ export function SoFiImport() {
     setError('')
     try {
       if (file.size > 2_000_000) throw new Error('Choose a CSV file smaller than 2 MB.')
-      const parsed = await parseSoFiStatement(await file.text(), file.name)
-      const matching = accounts.filter((account) => matchesSoFiStatement(account, parsed))
+      const parsed = await parseBankStatement(await file.text(), file.name)
+      const matching = accounts.filter((account) => matchesBankStatement(account, parsed))
       setStatement(parsed)
       if (matching.length === 1) setAccountId(matching[0].id)
     } catch (cause) {
@@ -58,7 +58,7 @@ export function SoFiImport() {
     setBusy(true)
     setError('')
     try {
-      const count = await importSoFiStatement(db, target.id, statement)
+      const count = await importBankStatement(db, target.id, statement)
       toast({ message: count ? `Imported ${count} ${count === 1 ? 'transaction' : 'transactions'}.` : 'No new transactions to import.' })
       close()
     } catch {
@@ -72,13 +72,13 @@ export function SoFiImport() {
   return (
     <>
       <hr className="hr" />
-      <button className="btn" type="button" onClick={() => setOpen(true)}>Import SoFi CSV</button>
+      <button className="btn" type="button" onClick={() => setOpen(true)}>Import bank CSV</button>
       {open && (
-        <Sheet title="Import SoFi transactions" onClose={() => { if (!busy) close() }}>
-          <p className="small soft">Add older checking or savings transactions from an export. The file is processed on this device. Plaid continues to update recent activity and balances.</p>
+        <Sheet title="Import bank transactions" onClose={() => { if (!busy) close() }}>
+          <p className="small soft">Add older transactions from a SoFi or Capital One export. The file is processed on this device. Plaid continues to update recent activity and balances.</p>
           <form className="stack" onSubmit={(event) => { event.preventDefault(); void save() }}>
             <label className="field">
-              SoFi CSV file
+              Bank CSV file
               <input className="input" type="file" accept=".csv,text/csv" disabled={busy} onChange={(event) => {
                 const file = event.currentTarget.files?.[0]
                 if (file) void readFile(file)
@@ -94,7 +94,7 @@ export function SoFiImport() {
                   ))}
                 </select>
               </label>
-            ) : <p role="status">No linked SoFi account matches this file.</p>)}
+            ) : <p role="status">No linked {statement.institution} account matches this file.</p>)}
             {statement && plan && (
               <div className="small" aria-live="polite">
                 <strong>{plan.toAdd.length} {plan.toAdd.length === 1 ? 'transaction' : 'transactions'} to add</strong>

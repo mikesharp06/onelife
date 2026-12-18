@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
-import { applyDelta, applyTransactions, forgetEnrollment, importSoFiStatement, previewSoFiImport, setTransactionReporting, upsertAccounts, type AccountInput, type TxnInput } from '../src/domain/bank'
+import { applyDelta, applyTransactions, forgetEnrollment, importBankStatement, previewBankStatementImport, setTransactionReporting, upsertAccounts, type AccountInput, type TxnInput } from '../src/domain/bank'
 import { accountSnapshot, loadMoneyHistory, moneyGoalDays, monthlyMoney, monthlyMoneyTrends, selectedMoneyMonth } from '../src/domain/money'
 import { applyImport, buildEncryptedExport, parseImport } from '../src/db/backup'
-import { parseSoFiStatement } from '../src/domain/sofiStatement'
+import { parseBankStatement } from '../src/domain/bankStatement'
 import { freshDb } from './helpers'
 
 const checking: AccountInput = {
@@ -33,15 +33,15 @@ it('merges SoFi history with a live account without changing its balances or dou
     '2026-12-11,Unmatched in sync range,ACH,-10.00,650.25,Posted',
     '2026-12-12,Pending,DEBIT_CARD,-10.00,640.25,Pending',
   ].join('\r\n')
-  const statement = await parseSoFiStatement('\uFEFF' + csv, 'SoFi-Checking•1111-2026-12-18.csv')
+  const statement = await parseBankStatement('\uFEFF' + csv, 'SoFi-Checking•1111-2026-12-18.csv')
   expect(statement.skipped).toBe(1)
   expect(statement.transactions[0].description).toBe('Example, "Market"')
-  await expect(previewSoFiImport(db, 'fixture:savings', statement)).rejects.toThrow('Choose the linked SoFi account')
-  const preview = await previewSoFiImport(db, 'fixture:checking', statement)
+  await expect(previewBankStatementImport(db, 'fixture:savings', statement)).rejects.toThrow('Choose the linked account')
+  const preview = await previewBankStatementImport(db, 'fixture:checking', statement)
   expect(preview).toMatchObject({ synced: 1, afterCutoff: 1, repeated: 0 })
   expect(preview.toAdd).toHaveLength(4)
-  expect(await importSoFiStatement(db, 'fixture:checking', statement)).toBe(4)
-  expect(await importSoFiStatement(db, 'fixture:checking', statement)).toBe(0)
+  expect(await importBankStatement(db, 'fixture:checking', statement)).toBe(4)
+  expect(await importBankStatement(db, 'fixture:checking', statement)).toBe(0)
   expect(await db.txn.count()).toBe(5)
   expect(await db.account.get('fixture:checking')).toMatchObject({ ledger: 1200, available: 1100 })
 
@@ -50,6 +50,35 @@ it('merges SoFi history with a live account without changing its balances or dou
   const november = monthlyMoney(await loadMoneyHistory(db, today), '2026-11-01', today)
   expect(november.flows[0]).toMatchObject({ income: 5.25, spend: 20, savings: -14.75 })
   expect(await moneyGoalDays(db, '2026-11-01', '2026-11-30', 'spend')).toEqual(new Map([['2026-11-15', 20], ['2026-11-30', 0]]))
+})
+
+it('imports Capital One posted dates, skips matching live rows, and distinguishes payments from refunds', async () => {
+  const db = await freshDb()
+  await upsertAccounts(db, [{ ...card, institution: 'Capital One', last4: '1111' },
+    { ...card, sourceRef: 'other-card', institution: 'Capital One', last4: '2222' }])
+  await applyDelta(db, 'fixture', [{ ...txn('live', -20, { day: '2026-11-01' }), accountRef: 'card' }], [])
+  const csv = [
+    'Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit',
+    '2025-12-30,2026-01-01,1111,Example market,Merchandise,10.00,',
+    '2026-01-01,2026-01-02,1111,Example market refund,Merchandise,,6.00',
+    '2026-01-01,2026-01-03,1111,Example PYMT,Payment/Credit,,100.00',
+    '2026-10-29,2026-10-31,1111,Matches next day,Dining,20.00,',
+    '2026-11-01,2026-11-02,1111,Unmatched after start,Dining,4.00,',
+  ].join('\n')
+  const statement = await parseBankStatement(csv, 'transaction_download.csv')
+  expect(statement.transactions[0]).toMatchObject({ day: '2026-01-01', amount: -10 })
+  await expect(previewBankStatementImport(db, 'fixture:other-card', statement)).rejects.toThrow('Choose the linked account')
+  const preview = await previewBankStatementImport(db, 'fixture:card', statement)
+  expect(preview).toMatchObject({ synced: 1, afterCutoff: 1 })
+  expect(preview.toAdd).toHaveLength(3)
+  expect(await importBankStatement(db, 'fixture:card', statement)).toBe(3)
+  expect(await importBankStatement(db, 'fixture:card', statement)).toBe(0)
+
+  await applyDelta(db, 'fixture', [{ ...txn('backfill', -10, { day: '2026-01-02' }), accountRef: 'card' }], [])
+  const history = await loadMoneyHistory(db, '2026-12-18')
+  const january = monthlyMoney(history, '2026-01-01', '2026-12-18')
+  expect(january.flows[0]).toMatchObject({ income: 0, purchases: 10, refunds: 6, spend: 4 })
+  expect(january.transactions.find(({ txn }) => txn.description === 'Example PYMT')?.kind).toBe('transfer')
 })
 
 it('totals posted spend after refunds and estimates savings without counting transfers or card payments', async () => {

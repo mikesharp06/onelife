@@ -171,9 +171,9 @@ test('live bank flow authorizes the owner and uses an opaque connection ID', asy
   const overview = page.getByRole('region', { name: 'Monthly overview' })
   await expect(overview.getByText('Income', { exact: true }).locator('+ dd')).toHaveText('$750.00')
   await page.goto('/#/settings')
-  await banks.getByRole('button', { name: 'Import SoFi CSV' }).click()
-  const importDialog = page.getByRole('dialog', { name: 'Import SoFi transactions' })
-  await importDialog.getByLabel('SoFi CSV file').setInputFiles({
+  await banks.getByRole('button', { name: 'Import bank CSV' }).click()
+  const importDialog = page.getByRole('dialog', { name: 'Import bank transactions' })
+  await importDialog.getByLabel('Bank CSV file').setInputFiles({
     name: 'SoFi-Checking.csv', mimeType: 'text/csv',
     buffer: Buffer.from('Date,Description,Type,Amount,Current balance,Status\n2026-11-03,Example prior deposit,ACH,80.00,110.00,Posted\n2026-12-15,Example payroll,ACH,750.00,860.00,Posted'),
   })
