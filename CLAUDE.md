@@ -90,3 +90,4 @@ npm run check:private  # personal-data guard (also runs in CI)
 
 - Small, reviewable commits. Never commit secrets or personal data.
 - Before finishing a change: `npx tsc -b && npm run lint && npm test && npm run e2e`.
+- After those checks pass, deploy completed OneLife changes and verify the live release before reporting completion. Push to `main` for GitHub Pages. If Worker code or configuration changes, deploy the affected Cloudflare Worker and verify it too. Keep Workers Free and Plaid Trial, and preserve existing bank connections and secrets during updates.

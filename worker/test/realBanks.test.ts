@@ -108,6 +108,7 @@ test('stores Plaid credentials encrypted, uses opaque connection IDs, and revoke
   const link = await fixture.request('/link-token', { products: ['transfer'], redirect_uri: 'https://wrong.test' }, session)
   assert.deepEqual(await link.json(), { link_token: 'link-production-fixture' })
   assert.deepEqual(fixture.calls[0].data.products, ['transactions'])
+  assert.deepEqual(fixture.calls[0].data.transactions, { days_requested: 730 })
   assert.equal(fixture.calls[0].data.redirect_uri, fixture.env.OAUTH_REDIRECT_URI)
 
   const exchange = () => fixture.request('/exchange', { public_token: publicToken }, session)

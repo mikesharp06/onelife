@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { applyTransactions, forgetEnrollment, upsertAccounts, type AccountInput, type TxnInput } from '../src/domain/bank'
-import { moneyGoalDays, monthlyMoney, selectedMoneyMonth } from '../src/domain/money'
+import { applyDelta, applyTransactions, forgetEnrollment, setTransactionReporting, upsertAccounts, type AccountInput, type TxnInput } from '../src/domain/bank'
+import { accountSnapshot, loadMoneyHistory, moneyGoalDays, monthlyMoney, monthlyMoneyTrends, selectedMoneyMonth } from '../src/domain/money'
 import { applyImport, buildEncryptedExport, parseImport } from '../src/db/backup'
 import { freshDb } from './helpers'
 
@@ -36,29 +36,32 @@ it('totals posted spend after refunds and estimates savings without counting tra
   ], '2026-12-01')
   await applyTransactions(db, 'fixture:canada', 'fixture', [txn('cad', -10)], '2026-12-01')
 
-  const month = await monthlyMoney(db, '2026-12-01', '2026-12-17')
-  expect(month.flows).toEqual([
-    { currency: 'CAD', spend: 10, savings: -10 },
-    { currency: 'USD', spend: 115, savings: 385 },
+  const month = monthlyMoney(await loadMoneyHistory(db, '2026-12-17'), '2026-12-01', '2026-12-17')
+  expect(month.flows).toMatchObject([
+    { currency: 'CAD', spend: 10, savings: -10, income: 0, refunds: 0 },
+    { currency: 'USD', spend: 115, savings: 385, income: 500, refunds: 20 },
   ])
-  expect(month.transactions.map((row) => row.sourceRef)).toContain('pending')
-  expect(month.transactions.map((row) => row.sourceRef)).not.toContain('older')
-  expect(month.transactions.map((row) => row.sourceRef)).not.toContain('future')
+  expect(month.transactions.map(({ txn: row }) => row.sourceRef)).toContain('pending')
+  expect(month.transactions.map(({ txn: row }) => row.sourceRef)).not.toContain('older')
+  expect(month.transactions.map(({ txn: row }) => row.sourceRef)).not.toContain('future')
   expect(await moneyGoalDays(db, '2026-12-01', '2026-12-17', 'spend')).toEqual(new Map([['2026-12-10', 115]]))
 })
 
-it('uses recorded historical balances and current ledger amounts, and removes snapshots with deleted accounts', async () => {
+it('shows only current ledger amounts and still removes older snapshots with deleted accounts', async () => {
   const db = await freshDb()
   await upsertAccounts(db, [checking, card])
+  const oldAccount = await db.account.get('fixture:checking')
+  await db.balanceSnapshot.put(accountSnapshot(oldAccount!)!)
   await upsertAccounts(db, [{ ...checking, ledger: 1500, balanceAt: '2026-11-30T20:00:00Z' }])
   await upsertAccounts(db, [
     { ...checking, ledger: 2000, balanceAt: '2026-12-17T18:00:00Z' },
     { ...card, ledger: 220, balanceAt: '2026-12-17T18:00:00Z' },
   ])
   const now = '2026-12-17'
-  expect((await monthlyMoney(db, '2026-11-01', now)).worth.totals).toEqual([{ currency: 'USD', value: 1289.5 }])
-  expect((await monthlyMoney(db, '2026-12-01', now)).worth.totals).toEqual([{ currency: 'USD', value: 1780 }])
-  expect((await monthlyMoney(db, '2026-10-01', now)).worth.totals).toEqual([])
+  const history = await loadMoneyHistory(db, now)
+  expect(monthlyMoney(history, '2026-11-01', now).worth).toBeUndefined()
+  expect(monthlyMoney(history, '2026-12-01', now).worth?.totals).toEqual([{ currency: 'USD', value: 1780 }])
+  expect(await db.balanceSnapshot.count()).toBe(1)
   await forgetEnrollment(db, 'fixture-login', false, 'fixture')
   expect(await db.balanceSnapshot.count()).toBe(0)
 })
@@ -72,11 +75,87 @@ it('keeps month navigation within the present and rejects invalid month values',
 it('round-trips recorded balances through an encrypted backup', async () => {
   const db = await freshDb()
   await upsertAccounts(db, [checking, card])
+  const accounts = await db.account.toArray()
+  await db.balanceSnapshot.bulkPut(accounts.map((account) => accountSnapshot(account)!))
   const passphrase = 'Example phrase for a backup'
   const { file } = await buildEncryptedExport(db, passphrase, 'test')
   const destination = await freshDb()
   await applyImport(destination, await parseImport(JSON.stringify(file), passphrase))
   expect(await destination.balanceSnapshot.count()).toBe(2)
-  expect((await monthlyMoney(destination, '2026-11-01', '2026-12-17')).worth.totals)
+  expect(monthlyMoney(await loadMoneyHistory(destination, '2026-12-17'), '2026-12-01', '2026-12-17').worth?.totals)
     .toEqual([{ currency: 'USD', value: 989.5 }])
+})
+
+it('counts early payroll in the following month consistently in summaries, goals, and trends', async () => {
+  const db = await freshDb()
+  await upsertAccounts(db, [checking])
+  await applyTransactions(db, 'fixture:checking', 'fixture', [
+    txn('earliest', -10, { day: '2026-08-15' }),
+    txn('midmonth-paycheck', 1000, { day: '2026-11-15', category: 'income', categoryDetail: 'INCOME_WAGES' }),
+    txn('early-paycheck', 1000, { day: '2026-11-28', description: 'Example payroll' }),
+    txn('ordinary-income', 22, { day: '2026-11-30', category: 'income' }),
+    txn('current-bill', -150, { day: '2026-12-01' }),
+    txn('unmatched-credit', 50, { day: '2026-12-01' }),
+  ], '2026-08-01')
+  const nov = await loadMoneyHistory(db, '2026-11-28')
+  const before = monthlyMoney(nov, '2026-11-01', '2026-11-28')
+  expect(before.transactions.find(({ txn: row }) => row.sourceRef === 'early-paycheck'))
+    .toMatchObject({ day: '2026-12-01', displayDay: '2026-11-28' })
+  expect(before.flows[0].income).toBe(1000)
+
+  const today = '2026-12-01'
+  const history = await loadMoneyHistory(db, today)
+  const current = monthlyMoney(history, '2026-12-01', today)
+  expect(history.firstPostedDay).toBe('2026-08-15')
+  expect(current.transactions.find(({ txn: row }) => row.sourceRef === 'early-paycheck'))
+    .toMatchObject({ day: '2026-12-01', displayDay: '2026-12-01' })
+  expect(current.flows[0]).toMatchObject({ income: 1000, spend: 150, savings: 850 })
+  expect(current.reviewCount).toBe(1)
+  expect(monthlyMoney(history, '2026-11-01', today).flows[0].income).toBe(1022)
+  expect(await moneyGoalDays(db, '2026-12-01', today, 'savings')).toEqual(new Map([['2026-12-01', 850]]))
+  const trends = monthlyMoneyTrends(history, today)
+  expect(trends.map((row) => row.month)).toEqual(['2026-12-01', '2026-11-01', '2026-08-01'])
+  expect(trends[0].flows).toEqual(current.flows)
+})
+
+it('deduplicates an inter-account card payment and keeps a reporting correction across provider updates', async () => {
+  const db = await freshDb()
+  await upsertAccounts(db, [checking, card])
+  const out = txn('card-out', -250, { description: 'Online bill payment' })
+  await applyDelta(db, 'fixture', [
+    { ...out, accountRef: 'checking' },
+    { ...txn('card-in', 250, { description: 'Online payment' }), accountRef: 'card' },
+    { ...txn('unclear', 42), accountRef: 'checking' },
+  ], [])
+  const today = '2026-12-17'
+  let history = await loadMoneyHistory(db, today)
+  expect(history.entries.find(({ txn: row }) => row.sourceRef === 'card-out')?.kind).toBe('transfer')
+  expect(monthlyMoney(history, '2026-12-01', today).flows).toEqual([])
+  const row = history.entries.find(({ txn: entry }) => entry.sourceRef === 'unclear')!.txn
+  await setTransactionReporting(db, row.id, 'income', 'posted')
+  await applyDelta(db, 'fixture', [{ ...txn('unclear', 45, { category: 'transfer in' }), accountRef: 'checking' }], [])
+  history = await loadMoneyHistory(db, today)
+  expect(monthlyMoney(history, '2026-12-01', today).flows[0]).toMatchObject({ income: 45, spend: 0, savings: 45 })
+})
+
+it('counts overlapping archived transactions only once while keeping older and repeated purchases', async () => {
+  const db = await freshDb()
+  await upsertAccounts(db, [
+    { ...checking, name: 'Everyday Checking', last4: '1234' },
+    { ...checking, sourceRef: 'archived', name: 'Everyday Checking', last4: '1234' },
+  ])
+  await db.account.update('fixture:archived', { status: 'disconnected' })
+  await applyTransactions(db, 'fixture:checking', 'fixture', [
+    txn('fresh', -18, { description: 'Example Shop' }),
+  ], '2026-11-01')
+  await applyTransactions(db, 'fixture:archived', 'fixture', [
+    txn('duplicate', -18, { description: 'Example Shop' }),
+    txn('repeat', -18, { description: 'Example Shop' }),
+    txn('old-date', -18, { description: 'Example Shop', day: '2026-11-12' }),
+  ], '2026-11-01')
+  const today = '2026-12-17'
+  const history = await loadMoneyHistory(db, today)
+  expect(monthlyMoney(history, '2026-12-01', today).flows[0].spend).toBe(36)
+  expect(monthlyMoney(history, '2026-11-01', today).flows[0].spend).toBe(18)
+  expect(await moneyGoalDays(db, '2026-12-01', today, 'spend')).toEqual(new Map([['2026-12-10', 36]]))
 })

@@ -19,6 +19,8 @@ test('connect a bank (fake proxy and Plaid) and see balances and transactions', 
           { transaction_id: 't1', account_id: 'a1', amount: 12.5, date: '2026-12-16', name: 'Corner Cafe', merchant_name: 'Corner Cafe', pending: false, personal_finance_category: { primary: 'FOOD_AND_DRINK' } },
           { transaction_id: 't2', account_id: 'a1', amount: -1500, date: '2026-12-15', name: 'Payroll', merchant_name: null, pending: false },
           { transaction_id: 't3', account_id: 'a1', amount: 47, date: '2026-11-22', name: 'November Grocer', pending: false },
+          { transaction_id: 't4', account_id: 'a1', amount: -1000, date: '2026-11-28', name: 'Early Payroll', pending: false, personal_finance_category: { primary: 'INCOME', detailed: 'INCOME_WAGES' } },
+          { transaction_id: 't5', account_id: 'a1', amount: -40, date: '2026-12-05', name: 'Uncategorized deposit', pending: false },
         ], modified: [], removed: [], next_cursor: 'c1', has_more: false }
       : path === '/accounts' ? { accounts: [
           { account_id: 'a1', name: 'Checking', mask: '4321', type: 'depository', subtype: 'checking', balances: { available: 2345.67, current: 2400, iso_currency_code: 'USD' } },
@@ -60,11 +62,19 @@ test('connect a bank (fake proxy and Plaid) and see balances and transactions', 
   await expect(txns.getByText('November Grocer')).toHaveCount(0)
   const overview = page.getByRole('region', { name: 'Monthly overview' })
   await expect(overview.getByText('$6,119.60')).toBeVisible()
-  await expect(overview.getByText('$12.50', { exact: true })).toHaveCSS('color', 'rgb(161, 46, 59)')
-  await expect(overview.getByText('$1,487.50')).toHaveCSS('color', 'rgb(40, 96, 68)')
+  await expect(overview.locator('.money-values').getByText('$12.50', { exact: true })).toHaveCSS('color', 'rgb(161, 46, 59)')
+  await expect(overview.getByText('$2,487.50')).toHaveCSS('color', 'rgb(40, 96, 68)')
+  await expect(txns.getByRole('button', { name: 'Change reporting for Early Payroll' }).getByText(/posted Nov 28/)).toBeVisible()
+  await expect(page.getByText(/1 transaction needs review/)).toBeVisible()
+  await txns.getByRole('button', { name: 'Change reporting for Uncategorized deposit' }).click()
+  const editor = page.getByRole('dialog', { name: 'Transaction reporting' })
+  await editor.getByLabel('Count as').selectOption('income')
+  await editor.getByRole('button', { name: 'Save reporting' }).click()
+  await expect(overview.getByText('$2,527.50')).toBeVisible()
 
   const monthNav = page.getByRole('navigation', { name: 'Browse months' })
   const monthHeading = monthNav.getByRole('heading', { name: 'December 2026' })
+  await monthHeading.scrollIntoViewIfNeeded()
   const box = (await monthHeading.boundingBox())!
   const cdp = await page.context().newCDPSession(page)
   const y = Math.round(box.y + box.height / 2)
@@ -74,7 +84,9 @@ test('connect a bank (fake proxy and Plaid) and see balances and transactions', 
   await expect(monthNav.getByRole('heading', { name: 'November 2026' })).toBeVisible()
   await expect(txns.getByText('November Grocer')).toBeVisible()
   await expect(txns.getByText('Corner Cafe')).toHaveCount(0)
-  await expect(overview.getByText('No balances were recorded this month.')).toBeVisible()
+  await expect(txns.getByText('Early Payroll')).toHaveCount(0)
+  await expect(overview.getByText('Net worth', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Money trends' }).getByText(/Synced transactions from Nov 22, 2026/)).toBeVisible()
 
   await page.getByRole('link', { name: '+ Add a goal' }).click()
   await page.getByRole('button', { name: 'Spend no more than $1,000 a month' }).click()

@@ -88,3 +88,11 @@ The regular Worker deployment remains Sandbox-only. The production Worker requir
 Money shows posted spending after refunds and estimated bank savings from income minus spending. Known transfers and credit-card payments are excluded from both totals. Manually logged savings stay separate. Dollar spending and estimated savings goals use USD transactions. Totals display each currency separately.
 
 Current net worth uses the latest tracked assets less card and loan balances. Bank refreshes keep one local balance snapshot per account per day. Earlier months use the latest recorded balance for each account during that month. Older transaction history does not imply a historical balance. Balance snapshots are included in encrypted backups, and deleting an account's downloaded data also removes its snapshots.
+
+## 019 · Current net worth and monthly reporting
+
+Money shows current balances and net worth only. Refreshes update the current balances without adding new historical snapshots. Previously recorded snapshots remain in local storage and encrypted backups.
+
+Monthly spend, estimated savings, trends, and bank goals use the same transaction reporting rules. Posted paychecks in the final five calendar days normally belong to the following month. The bank posting date stays on the transaction. Known transfers and card payments stay out of the totals. Ambiguous activity can be reviewed, and changes to a transaction's reporting category or month are kept locally across syncs and backups.
+
+Trends use the locally synced history and show its date range. New production connections request up to 730 days within Plaid Transactions. Existing connections keep the lookback they were initialized with, and each institution can return less than requested.

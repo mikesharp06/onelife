@@ -1,13 +1,16 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, isDemo, type AccountRow, type TxnRow } from '../db/schema'
+import { db, isDemo, type AccountRow, type MoneyTransactionKind, type TxnRow } from '../db/schema'
 import { BANK_PROXY_URL, bankConnections, proxyConfigured,
   REAL_BANK_SOURCE, SOURCE, syncAll, usesRealBankProxy } from '../domain/plaid'
-import { accountType, formatMoney, moneyFlow } from '../domain/money'
+import { accountType, formatMoney, moneyFlow, REPORTING_LABELS, type monthlyMoney } from '../domain/money'
+import { setTransactionReporting } from '../domain/bank'
 import { shortDay } from '../lib/time'
 import { useBankConnect } from './BankConnect'
 import { useToast } from './Toast'
+import { Sheet } from './Sheet'
 
 const accountGroups = [
   ['depository', 'Banking'],
@@ -112,12 +115,19 @@ export function AccountsCard() {
   )
 }
 
-export function TransactionsCard({ txns, accountsById }: { txns: TxnRow[]; accountsById: ReadonlyMap<string, AccountRow> }) {
-  const groups = new Map<string, TxnRow[]>()
-  for (const txn of txns) {
-    const rows = groups.get(txn.day)
-    if (rows) rows.push(txn)
-    else groups.set(txn.day, [txn])
+type ReportedTransaction = ReturnType<typeof monthlyMoney>['transactions'][number]
+
+export function TransactionsCard({ txns, accountsById }: {
+  txns: ReportedTransaction[]
+  accountsById: ReadonlyMap<string, AccountRow>
+}) {
+  const [editing, setEditing] = useState<ReportedTransaction | null>(null)
+  const closeEditor = useCallback(() => setEditing(null), [])
+  const groups = new Map<string, ReportedTransaction[]>()
+  for (const entry of txns) {
+    const rows = groups.get(entry.displayDay)
+    if (rows) rows.push(entry)
+    else groups.set(entry.displayDay, [entry])
   }
   return (
     <section className="card" aria-label="Transactions">
@@ -127,25 +137,90 @@ export function TransactionsCard({ txns, accountsById }: { txns: TxnRow[]; accou
         <div className="transaction-day" key={day}>
           <h3 className="pixel-label">{shortDay(day)}</h3>
           <ul className="entry-list">
-            {rows.map((txn) => {
+            {rows.map((entry) => {
+              const { txn, kind } = entry
               const account = accountsById.get(txn.accountId)
-              return (
-                <li key={txn.id} className="spread transaction-row">
+              const name = txn.merchant ?? txn.description
+              const details = (
+                <>
                   <span className="transaction-copy">
-                    <span className="transaction-name">{txn.merchant ?? txn.description}</span>
+                    <span className="transaction-name">{name}</span>
                     <span className="entry-meta">
-                      {account?.name ?? 'Account'}{txn.category ? ` · ${txn.category}` : ''}{txn.status === 'pending' ? ' · pending' : ''}
+                      {account?.name ?? 'Account'} · {REPORTING_LABELS[kind]}
+                      {entry.day !== txn.day && (entry.displayDay === txn.day
+                        ? ` · counts in ${shortDay(entry.day)}` : ` · posted ${shortDay(txn.day)}`)}
                     </span>
                   </span>
                   <span className="num transaction-amount" data-money-flow={moneyFlow(txn.amount)}>
                     {formatMoney(txn.amount, account?.currency ?? 'XXX', true)}
                   </span>
+                </>
+              )
+              return (
+                <li key={txn.id}>
+                  {kind === 'pending' ? <div className="spread transaction-row">{details}</div> : (
+                    <button type="button" className="spread transaction-row transaction-edit"
+                      aria-label={`Change reporting for ${name}`} onClick={() => setEditing(entry)}>
+                      {details}
+                    </button>
+                  )}
                 </li>
               )
             })}
           </ul>
         </div>
       ))}
+      {editing && createPortal(
+        <TransactionEditor key={editing.txn.id} entry={editing} onClose={closeEditor} />,
+        document.body,
+      )}
     </section>
+  )
+}
+
+function TransactionEditor({ entry, onClose }: { entry: ReportedTransaction; onClose: () => void }) {
+  const { txn } = entry
+  const [kind, setKind] = useState<MoneyTransactionKind | 'auto'>(txn.budgetKind ?? 'auto')
+  const [month, setMonth] = useState<TxnRow['budgetMonth'] | 'auto'>(txn.budgetMonth ?? 'auto')
+  const [saving, setSaving] = useState(false)
+  const toast = useToast()
+  async function save() {
+    setSaving(true)
+    try {
+      await setTransactionReporting(db, txn.id, kind === 'auto' ? undefined : kind, month === 'auto' ? undefined : month)
+      onClose()
+    } catch (error) {
+      toast({ message: error instanceof Error ? error.message : 'Couldn’t save the transaction.' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Sheet title="Transaction reporting" onClose={onClose}>
+      <p>{txn.merchant ?? txn.description}<br />
+        <span className="small soft">Posted {shortDay(txn.day)} · {formatMoney(txn.amount, entry.currency, true)}</span>
+      </p>
+      <form className="stack" onSubmit={(event) => { event.preventDefault(); void save() }}>
+        <label className="field">
+          <span className="pixel-label">Count as</span>
+          <select className="select" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
+            <option value="auto">Automatic</option>
+            {(['paycheck', 'income', 'spend', 'refund', 'transfer'] as const).map((value) => (
+              <option key={value} value={value}>{REPORTING_LABELS[value]}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span className="pixel-label">Reporting month</span>
+          <select className="select" value={month} onChange={(event) => setMonth(event.target.value as typeof month)}>
+            <option value="auto">Automatic</option>
+            <option value="posted">Month it posted</option>
+            <option value="next">Following month</option>
+          </select>
+        </label>
+        <button className="btn primary" type="submit" disabled={saving}>Save reporting</button>
+      </form>
+    </Sheet>
   )
 }

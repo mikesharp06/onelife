@@ -1,6 +1,5 @@
 import type { AccountRow, OneLifeDB, TxnRow } from '../db/schema'
 import { newId } from '../db/schema'
-import { accountSnapshot } from './money'
 
 /**
  * Bank data writes, shared by every source (Teller sync, file import). Provider adapters turn
@@ -12,18 +11,27 @@ const nowIso = () => new Date().toISOString()
 export const accountId = (source: string, sourceRef: string) => `${source}:${sourceRef}`
 
 export type AccountInput = Omit<AccountRow, 'id' | 'status' | 'createdAt'>
-export type TxnInput = Omit<TxnRow, 'id' | 'accountId' | 'source' | 'updatedAt'>
+export type TxnInput = Omit<TxnRow, 'id' | 'accountId' | 'source' | 'updatedAt' | 'budgetKind' | 'budgetMonth'>
+
+export async function setTransactionReporting(
+  db: OneLifeDB,
+  id: string,
+  kind: TxnRow['budgetKind'],
+  month: TxnRow['budgetMonth'],
+) {
+  if (!(await db.txn.update(id, { budgetKind: kind, budgetMonth: month }))) {
+    throw new Error('This transaction is no longer available.')
+  }
+}
 
 /** Insert or refresh accounts; keeps each account's id and creation time. */
 export async function upsertAccounts(db: OneLifeDB, inputs: AccountInput[]) {
-  return db.transaction('rw', [db.account, db.balanceSnapshot], async () => {
+  return db.transaction('rw', db.account, async () => {
     for (const a of inputs) {
       const id = accountId(a.source, a.sourceRef)
       const prev = await db.account.get(id)
       const row: AccountRow = { ...prev, ...a, id, status: 'active', createdAt: prev?.createdAt ?? nowIso() }
       await db.account.put(row)
-      const snapshot = accountSnapshot(row)
-      if (snapshot) await db.balanceSnapshot.put(snapshot)
     }
   })
 }
@@ -54,6 +62,8 @@ export async function applyTransactions(
         id: prev?.id ?? newId(),
         accountId: account,
         source,
+        budgetKind: prev?.budgetKind,
+        budgetMonth: prev?.budgetMonth,
         updatedAt: nowIso(),
       }
       await db.txn.put(row)
@@ -91,6 +101,8 @@ export async function applyDelta(
         id: prev?.id ?? newId(),
         accountId: accountId(source, accountRef),
         source,
+        budgetKind: prev?.budgetKind,
+        budgetMonth: prev?.budgetMonth,
         updatedAt: nowIso(),
       })
     }

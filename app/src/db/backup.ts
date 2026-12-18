@@ -8,7 +8,7 @@ import { decryptBackup, encryptBackup, type EncryptedBackup } from './backupEncr
  * - never remove a migration; old files must always import
  * - bump EXPORT_FORMAT and add MIGRATIONS[oldFormat] whenever `data` changes shape
  */
-export const EXPORT_FORMAT = 5
+export const EXPORT_FORMAT = 6
 
 export type ExportData = Record<ExportedStore, Record<string, unknown>[]>
 
@@ -44,6 +44,8 @@ const MIGRATIONS: Record<number, (data: Record<string, unknown[]>) => Record<str
     // 3 → 4: Phase 2 adds bank accounts and transactions.
     3: (data) => ({ ...data, account: [], txn: [] }),
     4: (data) => ({ ...data, balanceSnapshot: [] }),
+    // 5 → 6: Transaction reporting overrides are optional. Old transactions stay automatic.
+    5: (data) => data,
   }
 
 export class BackupError extends Error {}

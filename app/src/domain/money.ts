@@ -1,5 +1,5 @@
-import type { AccountRow, BalanceSnapshotRow, OneLifeDB, TxnRow } from '../db/schema'
-import { addDays, addMonths, toLocalDay } from '../lib/time'
+import type { AccountRow, BalanceSnapshotRow, EventRow, MoneyTransactionKind, OneLifeDB, TxnRow } from '../db/schema'
+import { addDays, addMonths, diffDays, toLocalDay } from '../lib/time'
 
 const cents = (amount: number) => Math.round(amount * 100)
 const currencyCode = (value?: string) => value && /^[A-Z]{3}$/.test(value) ? value : 'XXX'
@@ -59,124 +59,258 @@ export function accountSnapshot(account: AccountRow): BalanceSnapshotRow | undef
 
 type CurrencyTotal = { currency: string; value: number }
 
-function netWorth(accounts: AccountRow[], snapshots: BalanceSnapshotRow[], from: string, through: string, current: boolean) {
-  const latest = new Map<string, BalanceSnapshotRow>()
-  if (!current) {
-    for (const snapshot of snapshots) {
-      const previous = latest.get(snapshot.accountId)
-      if (Number.isFinite(snapshot.value) && (!previous || previous.observedAt < snapshot.observedAt)) {
-        latest.set(snapshot.accountId, snapshot)
-      }
-    }
-  }
-
-  for (const account of accounts) {
-    if (account.status !== 'active') continue
-    if (current) {
-      const value = accountValue(account)
-      if (value !== undefined && Number.isFinite(value)) latest.set(account.id, {
-        id: account.id, accountId: account.id, day: through, observedAt: account.balanceAt ?? '',
-        currency: currencyCode(account.currency), value,
-      })
-    } else {
-      // Older backup files have the latest account balance but no daily snapshot store.
-      const snapshot = accountSnapshot(account)
-      if (snapshot && snapshot.day >= from && snapshot.day <= through &&
-          (!latest.has(account.id) || latest.get(account.id)!.observedAt < snapshot.observedAt)) {
-        latest.set(account.id, snapshot)
-      }
-    }
-  }
-
+export function currentNetWorth(accounts: AccountRow[]) {
   const byCurrency = new Map<string, number>()
   let asOf = ''
-  for (const row of latest.values()) {
-    const currency = currencyCode(row.currency)
-    byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + cents(row.value))
-    if (row.observedAt > asOf && Number.isFinite(Date.parse(row.observedAt))) asOf = row.observedAt
+  for (const account of accounts) {
+    if (account.status !== 'active') continue
+    const value = accountValue(account)
+    if (value === undefined || !Number.isFinite(value)) continue
+    const currency = currencyCode(account.currency)
+    byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + cents(value))
+    if (account.balanceAt && account.balanceAt > asOf && Number.isFinite(Date.parse(account.balanceAt))) asOf = account.balanceAt
   }
   const totals: CurrencyTotal[] = [...byCurrency].sort(([a], [b]) => a.localeCompare(b))
     .map(([currency, value]) => ({ currency, value: value / 100 }))
   return { totals, asOf }
 }
 
-function transactionKind(txn: TxnRow, account?: AccountRow) {
-  const category = (txn.category ?? '').toLowerCase().replace(/_/g, ' ')
-  if (category === 'transfer in' || category === 'transfer out' || category === 'transfer') return 'transfer'
-  if (txn.categoryDetail?.toUpperCase() === 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT') return 'transfer'
+export const PAYCHECK_WINDOW_DAYS = 5
+const TRANSFER_WINDOW_DAYS = 3
+type ReportingKind = MoneyTransactionKind | 'review' | 'pending'
 
-  // Older Plaid rows only contain the primary category. Recognize common explicit card-payment memos.
-  const description = txn.description ?? ''
-  if (/\b(?:credit\s+(?:card|crd)\b.*\b(?:payment|autopay|pmt)|(?:payment|autopay|pmt)\b.*\bcredit\s+(?:card|crd))\b/i.test(description) ||
-      (account?.type === 'credit' && /\b(?:thank you|autopay|payment received)\b/i.test(description)
-        && /\b(?:payment|autopay|pmt)\b/i.test(description))) return 'transfer'
-
-  if (category === 'income') return 'income'
-  // A credit with a spending category is a refund. Apply it to the posted-spend total.
-  return category || txn.amount < 0 ? 'spend' : 'income'
+export const REPORTING_LABELS: Record<ReportingKind, string> = {
+  paycheck: 'Paycheck',
+  income: 'Income',
+  spend: 'Spending',
+  refund: 'Refund',
+  transfer: 'Transfer or card payment',
+  review: 'Needs review',
+  pending: 'Pending',
 }
 
-function includeTransaction(txn: TxnRow, account?: AccountRow) {
-  if (txn.status !== 'posted' || !Number.isFinite(txn.amount)) return
-  const kind = transactionKind(txn, account)
-  if (kind === 'transfer') return
-  return {
-    currency: currencyCode(account?.currency),
-    spend: kind === 'spend' ? -cents(txn.amount) : 0,
-    income: kind === 'income' ? cents(txn.amount) : 0,
+interface BankEntry {
+  txn: TxnRow
+  day: string
+  kind: ReportingKind
+  currency: string
+}
+
+const spendingCategories = new Set([
+  'bank fees', 'entertainment', 'food and drink', 'general merchandise', 'general services',
+  'government and non profit', 'government and nonprofit', 'home improvement', 'medical',
+  'personal care', 'rent and utilities', 'transportation', 'travel',
+])
+
+function autoKind(txn: TxnRow, account?: AccountRow): ReportingKind {
+  if (txn.status !== 'posted') return 'pending'
+  const category = (txn.category ?? '').toLowerCase().replace(/_/g, ' ')
+  const detail = txn.categoryDetail?.toUpperCase() ?? ''
+  const description = txn.description ?? ''
+  const type = account && accountType(account.type, account.subtype)
+  const creditMemo = /\b(?:credit\s+(?:card|crd)\b.*\b(?:payment|autopay|pmt)|(?:payment|autopay|pmt)\b.*\bcredit\s+(?:card|crd))\b/i
+  const cardReceipt = /\b(?:thank you|autopay|payment received|(?:ach|online|mobile)\s+(?:payment|pmt))\b/i
+  if (detail === 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT' || creditMemo.test(description) ||
+      (type === 'credit' && txn.amount > 0 && cardReceipt.test(description))) return 'transfer'
+  const bankPayrollMemo = category === 'income' && !detail && /\bdirect\s+dep(?:osit)?\b/i.test(description)
+  if (txn.amount > 0 && (detail.startsWith('INCOME_WAGES') || bankPayrollMemo ||
+      /\b(?:payroll|paycheck|salary)\b/i.test(description))) {
+    return 'paycheck'
   }
+
+  if (category === 'income') return 'income'
+  if (/^TRANSFER_(?:IN|OUT)_(?:ACCOUNT_TRANSFER|INVESTMENT_AND_RETIREMENT_FUNDS|SAVINGS|CASH_ADVANCES_AND_LOANS)/.test(detail) ||
+      category === 'loan disbursements') return 'transfer'
+  if (txn.amount > 0 && (/\b(?:refund|purchase return|merchandise return)\b/i.test(description) ||
+      spendingCategories.has(category))) return 'refund'
+  if (category === 'transfer' || category === 'transfer in' || category === 'transfer out') return 'review'
+  if (txn.amount < 0) return 'spend'
+  return 'review'
+}
+
+function reportingDay(txn: TxnRow, kind: ReportingKind) {
+  const nextMonth = addMonths(txn.day, 1)
+  if (txn.budgetMonth === 'next') return nextMonth
+  const earlyPaycheck = kind === 'paycheck' && txn.amount > 0 && diffDays(txn.day, nextMonth) <= PAYCHECK_WINDOW_DAYS
+  return txn.budgetMonth !== 'posted' && earlyPaycheck ? nextMonth : txn.day
 }
 
 function accountMap(accounts: AccountRow[]) {
   return new Map(accounts.map((account) => [account.id, account]))
 }
 
-export async function monthlyMoney(db: OneLifeDB, start: string, today: string) {
-  const current = start === addMonths(today, 0)
-  const through = current ? today : addDays(addMonths(start, 1), -1)
-  return db.transaction('r', [db.account, db.txn, db.event, db.balanceSnapshot], async () => {
-    const [accounts, transactions, logged, snapshots] = await Promise.all([
-      db.account.toArray(),
-      db.txn.where('day').between(start, through, true, true).reverse().toArray(),
-      db.event.where('day').between(start, through, true, true)
-        .filter((row) => row.type === 'saving').reverse().toArray(),
-      current ? [] : db.balanceSnapshot.where('day').between(start, through, true, true).toArray(),
-    ])
-    const byAccount = accountMap(accounts)
-    const flows = new Map<string, { spend: number; income: number }>()
-    for (const txn of transactions) {
-      const row = includeTransaction(txn, byAccount.get(txn.accountId))
-      if (!row) continue
-      const existing = flows.get(row.currency) ?? { income: 0, spend: 0 }
-      flows.set(row.currency, { income: existing.income + row.income, spend: existing.spend + row.spend })
-    }
+function accountIdentity(account?: AccountRow) {
+  if (!account?.last4) return
+  const institution = account.institution.trim().toLowerCase()
+  if (!institution || institution === 'bank') return
+  return [institution, account.last4, account.name.trim().toLowerCase(),
+    accountType(account.type, account.subtype), account.currency].join('\0')
+}
 
+function duplicateKey(txn: TxnRow, account?: AccountRow) {
+  const identity = accountIdentity(account)
+  if (!identity || txn.status !== 'posted' || !Number.isFinite(txn.amount)) return
+  const description = (txn.merchant ?? txn.description).trim().toLowerCase().replace(/\s+/g, ' ')
+  if (description) return JSON.stringify([identity, txn.day, cents(txn.amount), description])
+}
+
+function withoutArchivedDuplicates(txns: TxnRow[], accounts: ReadonlyMap<string, AccountRow>) {
+  // A reconnect can leave downloaded transactions under an archived account ID.
+  const liveCounts = new Map<string, number>()
+  for (const txn of txns) {
+    const account = accounts.get(txn.accountId)
+    if (account?.status !== 'active') continue
+    const key = duplicateKey(txn, account)
+    if (key) liveCounts.set(key, (liveCounts.get(key) ?? 0) + 1)
+  }
+  return txns.filter((txn) => {
+    const account = accounts.get(txn.accountId)
+    if (account?.status !== 'disconnected') return true
+    const key = duplicateKey(txn, account)
+    const copies = key ? liveCounts.get(key) : undefined
+    if (!key || !copies) return true
+    liveCounts.set(key, copies - 1)
+    return false
+  })
+}
+
+function reportTransactions(txns: TxnRow[], accounts: ReadonlyMap<string, AccountRow>) {
+  const entries = withoutArchivedDuplicates(txns, accounts).map((txn) => ({
+    txn,
+    kind: txn.status === 'posted' ? txn.budgetKind ?? autoKind(txn, accounts.get(txn.accountId)) : 'pending' as const,
+    currency: currencyCode(accounts.get(txn.accountId)?.currency),
+  }))
+  // Pair obvious movements across linked accounts. An ambiguous match stays in review.
+  const candidates = new Map<string, typeof entries>()
+  for (const entry of entries) {
+    const { txn, currency, kind } = entry
+    const eligible = kind === 'transfer' || kind === 'review' || (kind === 'spend' && !txn.category)
+    if (!eligible || txn.budgetKind || !Number.isFinite(txn.amount) || txn.amount === 0 || currency === 'XXX' ||
+        !accounts.has(txn.accountId)) continue
+    const key = `${currency}:${cents(txn.amount)}`
+    const group = candidates.get(key)
+    if (group) group.push(entry)
+    else candidates.set(key, [entry])
+  }
+  const hasTransferHint = (entry: typeof entries[number]) =>
+    entry.kind === 'transfer' || /^transfer(?:[ _]|$)/i.test(entry.txn.category ?? '')
+  const nearOpposites = (entry: typeof entries[number]) => (candidates.get(`${entry.currency}:${-cents(entry.txn.amount)}`) ?? [])
+    .filter((other) => other.txn.accountId !== entry.txn.accountId &&
+      (hasTransferHint(entry) || hasTransferHint(other)) &&
+      Math.abs(diffDays(entry.txn.day, other.txn.day)) <= TRANSFER_WINDOW_DAYS)
+  const pairs = new Set<string>()
+  for (const group of candidates.values()) {
+    for (const entry of group) {
+      const matches = nearOpposites(entry)
+      if (matches.length === 1 && nearOpposites(matches[0]).length === 1) pairs.add(entry.txn.id)
+    }
+  }
+  return entries.map((entry): BankEntry => {
+    const kind = pairs.has(entry.txn.id) ? 'transfer' : entry.kind
+    return { ...entry, kind, day: reportingDay(entry.txn, kind) }
+  })
+}
+
+function contribution(entry: BankEntry) {
+  const { txn, kind } = entry
+  if (kind === 'pending' || kind === 'transfer' || kind === 'review' || !Number.isFinite(txn.amount)) return
+  const amount = cents(txn.amount)
+  return kind === 'income' || kind === 'paycheck' ? { income: amount, spent: 0, refunds: 0 }
+    : kind === 'refund' ? { income: 0, spent: 0, refunds: Math.abs(amount) }
+    : { income: 0, spent: -amount, refunds: 0 }
+}
+
+function monthlyFlows(entries: BankEntry[]) {
+  const flows = new Map<string, { income: number; spent: number; refunds: number }>()
+  for (const entry of entries) {
+    const row = contribution(entry)
+    if (!row) continue
+    const total = flows.get(entry.currency) ?? { income: 0, spent: 0, refunds: 0 }
+    total.income += row.income
+    total.spent += row.spent
+    total.refunds += row.refunds
+    flows.set(entry.currency, total)
+  }
+  return [...flows].sort(([a], [b]) => a.localeCompare(b)).map(([currency, { income, spent, refunds }]) => ({
+    currency, income: income / 100, purchases: spent / 100, refunds: refunds / 100,
+    spend: (spent - refunds) / 100, savings: (income - spent + refunds) / 100,
+  }))
+}
+
+export async function loadMoneyHistory(db: OneLifeDB, today: string) {
+  return db.transaction('r', [db.account, db.txn, db.event], async () => {
+    const [accounts, transactions, logged] = await Promise.all([
+      db.account.toArray(),
+      db.txn.where('day').belowOrEqual(today).toArray(),
+      db.event.where('day').belowOrEqual(today).filter((row) => row.type === 'saving').reverse().toArray(),
+    ])
+    const accountsById = accountMap(accounts)
+    const posted = transactions.filter((txn) => txn.status === 'posted')
     return {
-      transactions,
-      accountsById: byAccount,
+      accountsById,
+      entries: reportTransactions(transactions, accountsById),
       logged,
-      savingsLogged: logged.reduce((sum, row) => sum + cents(row.amount ?? 0), 0) / 100,
-      worth: netWorth(accounts, snapshots, start, through, current),
-      flows: [...flows].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amounts]) => ({
-        currency, spend: amounts.spend / 100, savings: (amounts.income - amounts.spend) / 100,
-      })),
+      worth: currentNetWorth(accounts),
+      firstPostedDay: posted[0]?.day,
+      lastPostedDay: posted.at(-1)?.day,
     }
   })
 }
 
-/** Goals with dollar targets use USD transactions. Unknown currencies stay out of dollar totals. */
+type MoneyHistory = Awaited<ReturnType<typeof loadMoneyHistory>>
+
+export function monthlyMoney(history: MoneyHistory, start: string, today: string) {
+  const current = start === addMonths(today, 0)
+  const through = current ? today : addDays(addMonths(start, 1), -1)
+  const inMonth = (day: string) => day >= start && day <= through
+  const entries = history.entries.filter((entry) => inMonth(entry.day))
+  // An early paycheck stays visible on its posting date until its reporting month opens.
+  const transactions = history.entries.flatMap((entry) => {
+    if (inMonth(entry.day)) return [{ ...entry, displayDay: entry.day }]
+    if (entry.day > today && inMonth(entry.txn.day)) return [{ ...entry, displayDay: entry.txn.day }]
+    return []
+  }).sort((a, b) => b.displayDay.localeCompare(a.displayDay) || b.txn.day.localeCompare(a.txn.day))
+  const logged = history.logged.filter((row: EventRow) => inMonth(row.day))
+  return {
+    accountsById: history.accountsById,
+    transactions,
+    logged,
+    savingsLogged: logged.reduce((sum, row) => sum + cents(row.amount ?? 0), 0) / 100,
+    worth: current ? history.worth : undefined,
+    flows: monthlyFlows(entries),
+    reviewCount: entries.filter((entry) => entry.kind === 'review').length,
+  }
+}
+
+export function monthlyMoneyTrends(history: MoneyHistory, today: string) {
+  const byMonth = new Map<string, BankEntry[]>()
+  for (const entry of history.entries) {
+    if (entry.day > today || entry.kind === 'pending') continue
+    const month = addMonths(entry.day, 0)
+    const entries = byMonth.get(month)
+    if (entries) entries.push(entry)
+    else byMonth.set(month, [entry])
+  }
+  return [...byMonth].sort(([a], [b]) => b.localeCompare(a)).map(([month, entries]) => ({
+    month,
+    flows: monthlyFlows(entries),
+  }))
+}
+
+/** Goals use the same reporting dates and categories as Money and only count USD. */
 export async function moneyGoalDays(db: OneLifeDB, from: string, to: string, metric: 'spend' | 'savings') {
   const days = new Map<string, number>()
   const [accounts, transactions] = await Promise.all([
     db.account.toArray(),
-    db.txn.where('day').between(from, to, true, true).toArray(),
+    db.txn.where('day').between(addDays(from, -PAYCHECK_WINDOW_DAYS - TRANSFER_WINDOW_DAYS),
+      addDays(to, TRANSFER_WINDOW_DAYS), true, true).toArray(),
   ])
-  const byAccount = accountMap(accounts)
-  for (const txn of transactions) {
-    const row = includeTransaction(txn, byAccount.get(txn.accountId))
-    if (row?.currency !== 'USD') continue
-    const amount = metric === 'spend' ? row.spend : row.income - row.spend
-    days.set(txn.day, (days.get(txn.day) ?? 0) + amount)
+  for (const entry of reportTransactions(transactions, accountMap(accounts))) {
+    if (entry.currency !== 'USD' || entry.day < from || entry.day > to) continue
+    const row = contribution(entry)
+    if (!row) continue
+    const spend = row.spent - row.refunds
+    days.set(entry.day, (days.get(entry.day) ?? 0) + (metric === 'spend' ? spend : row.income - spend))
   }
   for (const [day, amount] of days) days.set(day, amount / 100)
   return days

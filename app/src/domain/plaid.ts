@@ -252,7 +252,7 @@ export async function syncConnection(db: OneLifeDB, providerId: string) {
       throw error
     })
     const accounts = await fetchAccounts(db, row, request)
-    return await db.transaction('rw', [db.integration, db.account, db.txn, db.balanceSnapshot], async () => {
+    return await db.transaction('rw', [db.integration, db.account, db.txn], async () => {
       const current = await db.integration.get(providerId)
       if (!current || current.status === 'disconnected' || current.tokenCipher !== row.tokenCipher || current.cursor !== row.cursor ||
           current.lastSyncAt !== row.lastSyncAt) return { added: 0 }

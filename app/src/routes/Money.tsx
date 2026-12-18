@@ -1,15 +1,17 @@
-import { useRef, type ReactNode, type TouchEvent } from 'react'
+import { useMemo, useRef, type ReactNode, type TouchEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useSearchParams } from 'react-router'
 import { db } from '../db/schema'
 import { AreaGoals } from '../components/AreaGoals'
 import { AccountsCard, TransactionsCard } from '../components/BankCards'
 import { EntryList } from '../components/EntryList'
+import { MoneyTrends } from '../components/MoneyTrends'
 import { PixelIcon } from '../components/PixelIcon'
 import { useQuickAdd } from '../components/QuickAdd'
 import { useDay } from '../app/useDay'
 import { addDays, addMonths, shortDay, toLocalDay } from '../lib/time'
-import { formatMoney, moneyFlow, monthlyMoney, selectedMoneyMonth } from '../domain/money'
+import { formatMoney, loadMoneyHistory, moneyFlow, monthlyMoney, monthlyMoneyTrends,
+  PAYCHECK_WINDOW_DAYS, selectedMoneyMonth } from '../domain/money'
 
 function SummaryTotal({ label, amounts, note, flow }: {
   label: string
@@ -43,12 +45,13 @@ export function Money() {
   const monthName = new Date(start + 'T12:00:00Z').toLocaleDateString('en-US', {
     month: 'long', year: 'numeric', timeZone: 'UTC',
   })
-  const result = useLiveQuery(async () => ({ start, data: await monthlyMoney(db, start, today) }), [start, today])
-  const money = result?.start === start ? result.data : undefined
+  const history = useLiveQuery(() => loadMoneyHistory(db, today), [today])
+  const money = useMemo(() => history && monthlyMoney(history, start, today), [history, start, today])
+  const trends = useMemo(() => history ? monthlyMoneyTrends(history, today) : [], [history, today])
   const touchStart = useRef<{ x: number; y: number } | null>(null)
+  const monthNav = useRef<HTMLElement>(null)
 
-  function goToMonth(offset: number) {
-    const month = addMonths(start, offset)
+  function selectMonth(month: string) {
     if (month > currentStart) return
     setParams((previous) => {
       const next = new URLSearchParams(previous)
@@ -58,10 +61,13 @@ export function Money() {
     }, { replace: true })
   }
 
+  const goToMonth = (offset: number) => selectMonth(addMonths(start, offset))
+
   function onTouchStart(event: TouchEvent) {
     const target = event.target instanceof Element ? event.target : null
     const touch = event.touches[0]
-    if (event.touches.length !== 1 || target?.closest('a, button, input, select, textarea')) {
+    if (!target || !event.currentTarget.contains(target) || event.touches.length !== 1 ||
+        target.closest('a, button, input, select, textarea')) {
       touchStart.current = null
       return
     }
@@ -79,9 +85,9 @@ export function Money() {
     if (Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.5) goToMonth(dx > 0 ? -1 : 1)
   }
 
-  const netWorthNote = money?.worth.asOf
-    ? `${current ? 'Latest tracked balances' : 'Recorded balances'} through ${shortDay(toLocalDay(money.worth.asOf))}`
-    : current ? 'Sync accounts to see balances here.' : 'No balances were recorded this month.'
+  const netWorthNote = money?.worth?.asOf
+    ? `Latest tracked balances through ${shortDay(toLocalDay(money.worth.asOf))}`
+    : 'Sync accounts to see balances here.'
 
   return (
     <div className="stack money-month" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
@@ -91,7 +97,7 @@ export function Money() {
         <h1>Money</h1>
       </header>
 
-      <nav className="money-month-nav" aria-label="Browse months">
+      <nav className="money-month-nav" aria-label="Browse months" ref={monthNav}>
         <button className="btn small" type="button" onClick={() => goToMonth(-1)} aria-label="Previous month">←</button>
         <h2 aria-live="polite">{monthName}</h2>
         <button className="btn small" type="button" onClick={() => goToMonth(1)} aria-label="Next month" disabled={current}>→</button>
@@ -99,22 +105,39 @@ export function Money() {
 
       <section className="card money" aria-label="Monthly overview" aria-busy={!money}>
         {money && (
-          <dl className="money-summary">
-            <SummaryTotal label="Net worth" amounts={money.worth.totals} note={netWorthNote} />
+          <dl className={`money-summary${current ? ' money-summary-current' : ''}`}>
+            {money.worth && <SummaryTotal label="Net worth" amounts={money.worth.totals} note={netWorthNote} />}
             <SummaryTotal label="Monthly spend" amounts={money.flows.map(({ currency, spend }) => ({ currency, value: spend }))}
               note="Posted purchases and bills, after refunds" flow="spend" />
             <SummaryTotal label="Monthly savings" amounts={money.flows.map(({ currency, savings }) => ({ currency, value: savings }))}
               note="Estimated · money in minus spending" flow="savings" />
           </dl>
         )}
-        {money && money.flows.length > 0 && (
-          <p className="small soft money-summary-note">Totals exclude known transfers and credit-card payments.</p>
+        {money && (money.flows.length > 0 || money.reviewCount > 0) && (
+          <details className="money-summary-note">
+            <summary>How totals are calculated</summary>
+            {money.flows.map(({ currency, income, purchases, refunds }) => (
+              <dl className="money-breakdown" key={currency}>
+                <dt>Money in</dt><dd>{formatMoney(income, currency)}</dd>
+                <dt>Spending before refunds</dt><dd>{formatMoney(purchases, currency)}</dd>
+                <dt>Refunds</dt><dd>{formatMoney(refunds, currency)}</dd>
+              </dl>
+            ))}
+            <p className="small soft">Totals use posted activity. Transfers, card payments, and transactions needing review stay out. Paychecks in the last {PAYCHECK_WINDOW_DAYS} days count toward the following month.</p>
+          </details>
         )}
+        {!!money?.reviewCount && <p className="small soft">{money.reviewCount} {money.reviewCount === 1 ? 'transaction needs' : 'transactions need'} review. Tap a transaction to change how it counts.</p>}
       </section>
 
       <AreaGoals area="money" month={{ start, end: through, current }} />
 
       {current && <AccountsCard />}
+
+      {history && <MoneyTrends months={trends} firstDay={history.firstPostedDay} lastDay={history.lastPostedDay} today={today}
+        onMonth={(month) => {
+          selectMonth(month)
+          monthNav.current?.scrollIntoView({ block: 'start' })
+        }} />}
 
       {money && <TransactionsCard txns={money.transactions} accountsById={money.accountsById} />}
 

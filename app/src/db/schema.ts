@@ -142,6 +142,8 @@ export interface BalanceSnapshotRow {
 }
 
 /** A bank transaction. `amount` is negative when money leaves you (purchases, payments out). */
+export type MoneyTransactionKind = 'paycheck' | 'income' | 'spend' | 'refund' | 'transfer'
+
 export interface TxnRow {
   id: string
   accountId: string
@@ -153,6 +155,8 @@ export interface TxnRow {
   merchant?: string
   category?: string
   categoryDetail?: string
+  budgetKind?: MoneyTransactionKind
+  budgetMonth?: 'posted' | 'next'
   status: 'pending' | 'posted'
   updatedAt: string
 }

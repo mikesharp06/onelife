@@ -241,7 +241,7 @@ export async function handleRealBank(
         country_codes: ['US'],
         language: 'en',
         redirect_uri: env.OAUTH_REDIRECT_URI,
-        ...(token ? { access_token: token } : { products: ['transactions'], transactions: { days_requested: 90 } }),
+        ...(token ? { access_token: token } : { products: ['transactions'], transactions: { days_requested: 730 } }),
       })
       const linkToken = str(data.link_token)
       if (!linkToken.startsWith('link-production-')) throw new Error('Invalid Link token')
