@@ -10,7 +10,7 @@ enabled = false
 
 [vars]
 ALLOWED_ORIGIN = "https://mikesharp06.github.io"
-PLAID_ENV = "sandbox" # switch to "production" after the sandbox test
+PLAID_ENV = "production" # real banks (sandbox test passed 2026-12-17)
 
 # Secrets (set with `npx wrangler@4 secret put NAME`, never committed):
 #   PLAID_CLIENT_ID, PLAID_SECRET, APP_KEY
