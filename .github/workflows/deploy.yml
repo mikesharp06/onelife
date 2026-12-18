@@ -72,7 +72,7 @@ jobs:
         env:
           BASE_PATH: ${{ steps.pages.outputs.base_path }}
           BANK_SANDBOX_PROXY_URL: ${{ vars.BANK_SANDBOX_PROXY_URL }}
-          BANK_REAL_PROXY_URL: ''
+          BANK_REAL_PROXY_URL: ${{ vars.BANK_REAL_PROXY_URL }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: app/dist

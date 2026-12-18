@@ -82,7 +82,7 @@ async function plaid(env: RealBankEnv, fetcher: typeof fetch, path: string, payl
     method: 'POST',
     redirect: 'error',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...payload, client_id: env.PLAID_CLIENT_ID, secret: env.PLAID_SECRET }),
+    body: JSON.stringify({ ...payload, client_id: env.PLAID_CLIENT_ID.trim(), secret: env.PLAID_SECRET.trim() }),
   })
   const data = await response.json() as Record<string, unknown>
   if (!response.ok) {
@@ -143,9 +143,11 @@ export async function handleRealBank(
   fetcher: typeof fetch,
   reply: Reply,
 ): Promise<Response> {
-  const ownerKey = env.REAL_BANK_OWNER_KEY
-  const encryptionKey = env.PLAID_TOKEN_ENCRYPTION_KEY
-  if (env.REAL_BANK_TRIAL_CONFIRMED !== 'yes' || !env.BANK_VAULT || !env.PLAID_CLIENT_ID || !env.PLAID_SECRET ||
+  // Terminal and dashboard paste can include the trailing newline from the key generator.
+  const ownerKey = env.REAL_BANK_OWNER_KEY?.trim()
+  const encryptionKey = env.PLAID_TOKEN_ENCRYPTION_KEY?.trim()
+  if (env.REAL_BANK_TRIAL_CONFIRMED?.trim() !== 'yes' || !env.BANK_VAULT ||
+      !env.PLAID_CLIENT_ID?.trim() || !env.PLAID_SECRET?.trim() ||
       !validKey(ownerKey) || !validKey(encryptionKey) || ownerKey === encryptionKey) {
     return reply(503, { error: 'real_banks_disabled' })
   }

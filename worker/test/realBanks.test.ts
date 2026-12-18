@@ -91,6 +91,17 @@ test('production stays off by default and requires the owner key and a valid sho
   assert.equal(fixture.calls.length, 0)
 })
 
+test('pasted trailing newlines are accepted, but the two Worker keys must remain distinct', async () => {
+  const fixture = setup()
+  fixture.env.REAL_BANK_TRIAL_CONFIRMED = 'yes\n'
+  fixture.env.REAL_BANK_OWNER_KEY = ownerKey + '\n'
+  fixture.env.PLAID_TOKEN_ENCRYPTION_KEY = 'b'.repeat(64) + '\n'
+  assert.equal((await fixture.request('/session', {}, undefined, ownerKey)).status, 200)
+  fixture.env.PLAID_TOKEN_ENCRYPTION_KEY = ownerKey + ' '
+  assert.equal((await fixture.request('/session', {}, undefined, ownerKey)).status, 503)
+  assert.equal(fixture.calls.length, 0)
+})
+
 test('stores Plaid credentials encrypted, uses opaque connection IDs, and revokes before deleting', async () => {
   const fixture = setup()
   const session = await fixture.session()
